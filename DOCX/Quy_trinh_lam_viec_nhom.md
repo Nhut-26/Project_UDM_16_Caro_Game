@@ -16,79 +16,59 @@ Bản dự thảo để thống nhất cách phối hợp, quản lý nhánh, co
 
 ## 2. Quy ước nhánh
 
-Mọi nhánh công việc được tạo từ dev mới nhất. Dùng tiền tố `feature/` cho thay đổi mã nguồn và `docs/` cho tài liệu, theo mẫu:
+Mỗi task làm trên một nhánh riêng, tạo từ `dev` mới nhất. Đặt tên nhánh theo loại công việc:
 
-```text
-docs/SCRUM-XX-task
-```
+- **Code:** `feature/SCRUM-XX-mo-ta-ngan`
+- **Tài liệu:** `docs/SCRUM-XX-mo-ta-ngan`
 
-Thay SCRUM-XX bằng mã công việc thực tế, task bằng mô tả ngắn, không dấu, phân tách bằng dấu gạch nối. Ví dụ:
+Ví dụ:
 
-```text
-docs/SCRUM-12-update-readme
-```
+- `feature/SCRUM-18-validate-move`
+- `docs/SCRUM-12-update-readme`
 
-Ví dụ trên là nhánh tài liệu. Với thay đổi mã nguồn, dùng `feature/SCRUM-XX-task`, ví dụ `feature/SCRUM-18-validate-move`. Không commit trực tiếp lên dev hoặc main.
+Thay `SCRUM-XX` bằng mã task thật. Phần mô tả viết ngắn gọn, không dấu, dùng dấu gạch nối. Không làm việc trực tiếp trên `dev` hoặc `main`.
 
-### Tạo nhánh mới từ dev
+### Bắt đầu một task
 
-```text
-git switch dev
-```
+Mở terminal tại thư mục dự án và chạy lần lượt:
 
-```text
+```bash
+git checkout dev
 git pull origin dev
+git checkout -b docs/SCRUM-XX-mo-ta-ngan
 ```
 
-```text
-git switch -c "docs/SCRUM-XX-task"
+Nếu task là code, đổi dòng cuối thành:
+
+```bash
+git checkout -b feature/SCRUM-XX-mo-ta-ngan
 ```
 
-Luôn kiểm tra đang ở đúng repository và nhánh trước khi bắt đầu. Nếu dev có thay đổi mới trong lúc làm, đồng bộ dev rồi cập nhật nhánh công việc trước khi mở PR hoặc trước khi tích hợp.
+Lệnh `git pull origin dev` cập nhật nhánh `dev` từ GitHub trước khi tạo nhánh task.
 
-### Đồng bộ nhánh đang làm
+### Lưu thay đổi và gửi lên GitHub
 
-```text
-git fetch origin
+Sau khi sửa xong, kiểm tra thay đổi rồi commit:
+
+```bash
+git status
+git add <ten-file-hoac-thu-muc>
+git commit -m "docs(scope): mo ta thay doi [SCRUM-XX]"
 ```
 
-```text
-git switch dev
+Dùng `feat(...)` cho thay đổi chức năng/code; dùng `docs(...)` cho tài liệu. Thay phần trong ngoặc và nội dung commit cho đúng task. Sau đó push nhánh công việc của mình:
+
+```bash
+git push -u origin docs/SCRUM-XX-mo-ta-ngan
 ```
 
-```text
-git pull origin dev
-```
+Với task code, thay tên nhánh thành `feature/SCRUM-XX-mo-ta-ngan`.
 
-```text
-git switch "docs/SCRUM-XX-task"
-```
+## 3. Pull Request và tích hợp
 
-```text
-git merge dev
-```
+Sau khi push, mở Pull Request trên GitHub với nhánh công việc làm nhánh nguồn và `dev` làm nhánh đích. Ghi mã task, mục tiêu, phần đã làm và cách kiểm tra; bổ sung ảnh hoặc log khi cần.
 
-Nếu nhóm thống nhất dùng rebase thay merge thì áp dụng nhất quán; không tự ý rewrite lịch sử nhánh đã được người khác dùng chung.
-
-## 3. Quy trình làm việc và Pull Request
-
-1. Cập nhật dev từ origin trước khi tạo nhánh mới.
-
-1. Tạo nhánh đúng quy ước và chỉ triển khai phạm vi task đã nhận.
-
-1. Commit thường xuyên theo từng thay đổi có ý nghĩa; kiểm tra diff, file được stage và trạng thái build/chạy phù hợp.
-
-1. Push nhánh công việc lên remote, không push công việc lên dev:
-
-```text
-git push -u origin "docs/SCRUM-XX-task"
-```
-
-1. Mở Pull Request từ nhánh công việc vào dev. Ghi mã task, mục tiêu, nội dung thay đổi, cách kiểm tra và ảnh/log nếu giao diện hoặc lỗi cần minh họa.
-
-1. Ít nhất một thành viên khác xem xét thay đổi trước khi merge. Tác giả xử lý góp ý và cập nhật PR.
-
-1. Chỉ merge sau khi phần việc chạy được, xung đột đã xử lý và reviewer đồng ý. Xóa nhánh sau khi merge nếu không còn cần dùng.
+Thành viên xử lý góp ý và cập nhật Pull Request bằng cách commit rồi push tiếp lên chính nhánh công việc đó. **Không tự merge Pull Request, không đưa thay đổi trực tiếp lên `dev` hoặc `main`. Trưởng nhóm review và tự merge thay đổi vào `dev` khi đã sẵn sàng.** Nếu có xung đột hoặc cần cập nhật từ `dev`, báo trưởng nhóm để thống nhất cách xử lý; không tự merge/rebase `dev` vào nhánh task.
 
 ## 4. Quy ước commit
 
@@ -124,7 +104,7 @@ fix(client): restore board state after reconnect [SCRUM-23]
 
 - Kiểm tra trạng thái lỗi, timeout, ngắt kết nối và giải phóng socket/tài nguyên ở phần có liên quan.
 
-- Với thay đổi protocol hoặc dữ liệu dùng chung, cập nhật tài liệu và báo các thành viên phụ thuộc trước khi merge.
+- Với thay đổi protocol hoặc dữ liệu dùng chung, cập nhật tài liệu và báo các thành viên phụ thuộc trước khi gửi Pull Request.
 
 ## 6. An toàn repository và tài nguyên
 
@@ -146,7 +126,7 @@ fix(client): restore board state after reconnect [SCRUM-23]
 
 - Thông báo trước khi sửa file dùng chung hoặc API; giữ PR vừa đủ nhỏ để reviewer có thể kiểm tra.
 
-- Nếu phát sinh xung đột merge, người sửa kiểm tra kết quả sau merge và phối hợp với tác giả của phần giao nhau.
+- Nếu Pull Request có xung đột, báo trưởng nhóm để thống nhất và xử lý; thành viên không tự merge nhánh.
 
 - Cập nhật README, báo cáo, test evidence và video demo khi thay đổi ảnh hưởng đến cách build, chạy, kiến trúc hoặc chức năng.
 
