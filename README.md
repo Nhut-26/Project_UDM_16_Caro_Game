@@ -64,7 +64,7 @@ Cấu trúc trong `Code/` là đề xuất ban đầu; điều chỉnh theo solu
 ## 6. Môi trường và cấu hình
 
 - Hệ điều hành: `[CẦN BỔ SUNG]`
-- .NET SDK/Target Framework: `[CẦN BỔ SUNG]`
+- .NET SDK/Target Framework: `.NET 11.0` (SDK `11.0.100`; Target Framework `net11.0` cho `Server`/`Shared`, `net11.0-windows` cho `Client` WinForms)
 - IDE và phiên bản: `[CẦN BỔ SUNG]`
 - Cấu hình IP/port: đọc từ cấu hình bên ngoài hoặc thiết lập người dùng; không hard-code theo một máy.
 - Cấu hình demo: dùng dữ liệu giả lập; không lưu password, secret hay private key trong source.
