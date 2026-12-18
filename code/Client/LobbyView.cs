@@ -10,6 +10,8 @@ public class LobbyView : Form
     {
         Text = "Sảnh Caro";
         ClientSize = new Size(960, 560);
+        // Giới hạn kích thước nhỏ nhất của cửa sổ
+        MinimumSize = new Size(720, 460);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(228, 242, 235);
 
@@ -93,6 +95,16 @@ public class LobbyView : Form
         boardSizes.SelectedIndex = 1;
         lobbyFields.Controls.Add(boardSizes);
 
+        // Giả lập trường hợp kết nối thất bại để kiểm tra giao diện
+        var simulateError = new CheckBox
+        {
+            Text = "Giả lập lỗi kết nối",
+            AutoSize = true,
+            ForeColor = heading.ForeColor
+        };
+
+        lobbyFields.Controls.Add(simulateError);
+
         var joinButton = new Button();
         joinButton.Text = "Vào bàn mẫu";
         joinButton.BackColor = Color.FromArgb(13, 105, 91);
@@ -102,15 +114,26 @@ public class LobbyView : Form
         joinButton.UseVisualStyleBackColor = false;
         lobbyFields.Controls.Add(joinButton);
 
+        // Hiển thị trạng thái kết nối hiện tại
+        var status = new Label
+        {
+            Text = "Chưa kết nối",
+            ForeColor = Color.DimGray,
+            AutoSize = true
+        };
+
+        lobbyFields.Controls.Add(status);
         // Xử lý khi người chơi nhấn nút vào bàn
-        joinButton.Click += (_, _) =>
+        joinButton.Click += async (_, _) =>
         {
             string nickname = nicknameBox.Text.Trim();
 
-            // Kiểm tra biệt danh
+            // Kiểm tra người chơi đã nhập biệt danh chưa
             if (nickname.Length == 0)
             {
-                MessageBox.Show(this, "Bạn nhập biệt danh trước nha.");
+                status.Text = "Bạn nhập biệt danh trước nhé.";
+                status.ForeColor = Color.Firebrick;
+
                 nicknameBox.Focus();
                 return;
             }
@@ -119,15 +142,77 @@ public class LobbyView : Form
             if (!int.TryParse(boardSizes.Text.Split('×')[0], out int size)
                 || size < 3)
             {
-                MessageBox.Show(this, "Bạn chọn lại cỡ bàn nhé.");
+                status.Text = "Vui lòng chọn lại cỡ bàn.";
+                status.ForeColor = Color.Firebrick;
                 return;
             }
 
+            // Khóa các ô nhập trong lúc kết nối
+            EnableInputs(false);
+
+            // Hiển thị trạng thái đang kết nối
+            status.Text = "Đang kết nối...";
+            status.ForeColor = Color.SaddleBrown;
+
+            // Giả lập thời gian chờ phản hồi từ server
+            await Task.Delay(1500);
+
+            // Dừng xử lý nếu người dùng đã đóng cửa sổ
+            if (IsDisposed || Disposing)
+                return;
+
+            // Giả lập trường hợp kết nối thất bại
+            if (simulateError.Checked)
+            {
+                status.Text = "Kết nối thất bại. Hãy thử lại.";
+                status.ForeColor = Color.Firebrick;
+
+                joinButton.Text = "Thử lại";
+
+                EnableInputs(true);
+                return;
+            }
+
+            // Kết nối thành công
+            status.Text = "Đã kết nối";
+            status.ForeColor = Color.FromArgb(13, 105, 91);
+
+            // Chờ 1 giây để người chơi nhìn thấy thông báo
+            await Task.Delay(1000);
+
+            if (IsDisposed || Disposing)
+                return;
+
             // Truyền biệt danh và cỡ bàn sang màn hình chơi
             using var game = new GameView(nickname, size);
+
             game.ShowDialog(this);
+
+            if (IsDisposed || Disposing)
+                return;
+
+            // Khôi phục trạng thái ban đầu khi quay về sảnh
+            EnableInputs(true);
+
+            joinButton.Text = "Vào bàn mẫu";
+            status.Text = "Chưa kết nối";
+            status.ForeColor = Color.DimGray;
         };
 
+        // Cho phép nhấn Enter để vào bàn
+        AcceptButton = joinButton;
+
+        // Khóa các ô nhập khi đang chờ kết nối
+        // Tránh người chơi nhấn nút vào bàn nhiều lần
+        void EnableInputs(bool enabled)
+        {
+            nicknameBox.Enabled = enabled;
+            boardSizes.Enabled = enabled;
+            simulateError.Enabled = enabled;
+            joinButton.Enabled = enabled;
+        }
+
+        // Danh sách kích thước chữ của các thành phần giao diện
         (Control Control, int Pixels, FontStyle Style)[] textStyles =
         {
             (heading, 70, FontStyle.Bold),
@@ -135,6 +220,8 @@ public class LobbyView : Form
             (nicknameBox, 17, FontStyle.Regular),
             (sizeLabel, 16, FontStyle.Bold),
             (boardSizes, 16, FontStyle.Regular),
+            (simulateError, 15, FontStyle.Regular),
+            (status, 15, FontStyle.Bold),
             (joinButton, 17, FontStyle.Bold)
         };
 
@@ -203,7 +290,7 @@ public class LobbyView : Form
             int contentWidth = Px(300);
             heading.Size = new Size(contentWidth, Px(100));
 
-            heading.Margin = new Padding(0, 0, 0, Px(46));
+            heading.Margin = new Padding(0, 0, 0, Px(12));
             nicknameLabel.Margin = new Padding(0, 0, 0, Px(6));
 
             inputFrame.Size = new Size(contentWidth, Px(42));
@@ -212,11 +299,20 @@ public class LobbyView : Form
             nicknameBox.Location = new Point(Px(14), (inputFrame.Height - nicknameBox.Height) / 2);
 
             sizeLabel.Margin = new Padding(0, 0, 0, Px(6));
-            boardSizes.Width = contentWidth;
-            boardSizes.Margin = new Padding(0, 0, 0, Px(14));
 
+            // Kích thước và khoảng cách ô chọn cỡ bàn
+            boardSizes.Width = contentWidth;
+            boardSizes.Margin = new Padding(0, 0, 0, Px(6));
+
+            // Khoảng cách giữa checkbox và nút vào bàn
+            simulateError.Margin = new Padding(0, 0, 0, Px(12));
+
+            // Kích thước nút vào bàn
             joinButton.Size = new Size(contentWidth, Px(48));
             joinButton.Margin = Padding.Empty;
+
+            // Khoảng cách giữa nút vào bàn và thông báo
+            status.Margin = new Padding(0, Px(8), 0, 0);
 
             lobbyFields.ResumeLayout();
 
