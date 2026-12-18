@@ -102,6 +102,32 @@ public class LobbyView : Form
         joinButton.UseVisualStyleBackColor = false;
         lobbyFields.Controls.Add(joinButton);
 
+        // Xử lý khi người chơi nhấn nút vào bàn
+        joinButton.Click += (_, _) =>
+        {
+            string nickname = nicknameBox.Text.Trim();
+
+            // Kiểm tra biệt danh
+            if (nickname.Length == 0)
+            {
+                MessageBox.Show(this, "Bạn nhập biệt danh trước nha.");
+                nicknameBox.Focus();
+                return;
+            }
+
+            // Lấy số 15 từ chuỗi "15 × 15"
+            if (!int.TryParse(boardSizes.Text.Split('×')[0], out int size)
+                || size < 3)
+            {
+                MessageBox.Show(this, "Bạn chọn lại cỡ bàn nhé.");
+                return;
+            }
+
+            // Truyền biệt danh và cỡ bàn sang màn hình chơi
+            using var game = new GameView(nickname, size);
+            game.ShowDialog(this);
+        };
+
         (Control Control, int Pixels, FontStyle Style)[] textStyles =
         {
             (heading, 70, FontStyle.Bold),
