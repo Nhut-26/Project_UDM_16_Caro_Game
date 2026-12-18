@@ -8,7 +8,7 @@ Người chơi nhập biệt danh, chọn cỡ bàn tại sảnh rồi mở bàn
 
 ## 1. Phạm vi hiện thực trong SCRUM-2
 
-Ứng dụng Client sử dụng C# và Windows Forms trên .NET 10 (`net10.0-windows`). Trong thư mục `code/Client/` của bản kiểm thử, ba tệp đảm nhiệm các công việc sau.
+Ứng dụng Client sử dụng C# và Windows Forms trên .NET 10 (`net10.0-windows`). Trong thư mục `Code/Client/` của bản kiểm thử, ba tệp đảm nhiệm các công việc sau.
 
 | Tệp | Vai trò |
 | --- | --- |
