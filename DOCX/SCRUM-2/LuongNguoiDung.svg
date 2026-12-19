@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="860" viewBox="0 0 820 860" role="img" aria-labelledby="title desc">
+<title id="title">Luồng người dùng Caro · SCRUM-2</title><desc id="desc">Bắt đầu tại Mở ứng dụng. Nhập biệt danh và cỡ bàn, nhấn vào bàn. Nếu tên trống thì nhập lại. Khi kết nối mẫu thất bại, bỏ chọn giả lập lỗi và thử lại. Khi thành công, xem bàn cờ và đồng hồ rồi về sảnh.</desc>
+<defs><marker id="arr" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1 L8 4.5 1 8" fill="none" stroke="#607873" stroke-width="1.5"/></marker></defs>
+<rect width="820" height="860" rx="16" fill="white"/>
+<g stroke="#758884" stroke-width="1.5" fill="none" marker-end="url(#arr)"><path d="M360 175V219"/><path d="M360 277V326"/><path d="M360 384V705"/><path d="M260 734H28Q20 734 20 726V97Q20 89 28 89H514Q522 89 522 81V71"/><path d="M610 71V103Q610 111 602 111H138Q130 111 130 119V219"/><path d="M694 71V219"/><path d="M130 277V296Q130 304 138 304H264Q272 304 272 312V326"/><path d="M694 277V296Q694 304 686 304H648Q640 304 640 312V326"/><path d="M575 384V407Q575 415 567 415H473Q465 415 465 423V473"/><path d="M675 384V407Q675 415 683 415H692Q700 415 700 423V473"/><path d="M465 531V587"/><path d="M700 531V587"/><path d="M465 645V677Q465 685 457 685H436Q428 685 428 693V705"/><path d="M700 645V705"/><path d="M700 763V797"/></g><g font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" text-anchor="middle">
+<rect x="480" y="13" width="260" height="58" rx="15" fill="#fff3d6" stroke="#e9ab35" stroke-dasharray="3 3"/><text x="610" y="48" fill="#805500">Thông tin hợp lệ?</text>
+<rect x="273" y="133" width="174" height="42" rx="21" fill="#184f45" stroke="#184f45" /><text x="360" y="160" fill="white">Mở ứng dụng</text>
+<rect x="40" y="219" width="180" height="58" rx="15" fill="#fce8e6" stroke="#ed7970" /><text x="130" y="254" fill="#b3261e">Thông báo lỗi</text>
+<rect x="270" y="219" width="180" height="58" rx="15" fill="#e4f2eb" stroke="#78a99a" /><text x="360" y="254" fill="#153832">Hiển thị sảnh</text>
+<rect x="602" y="219" width="184" height="58" rx="15" fill="#e4f2eb" stroke="#78a99a" /><text x="694" y="254" fill="#153832">Đang kết nối</text>
+<rect x="200" y="326" width="320" height="58" rx="15" fill="#e4f2eb" stroke="#78a99a" /><text x="360" y="361" fill="#153832">Nhập biệt danh và chọn cỡ bàn</text>
+<rect x="531" y="326" width="218" height="58" rx="15" fill="#fff3d6" stroke="#e9ab35" stroke-dasharray="3 3"/><text x="640" y="361" fill="#805500">Kết nối thành công?</text>
+<rect x="369" y="473" width="192" height="58" rx="15" fill="#fce8e6" stroke="#ed7970" /><text x="465" y="508" fill="#b3261e">Kết nối thất bại</text>
+<rect x="615" y="473" width="170" height="58" rx="15" fill="#dcf5e3" stroke="#50ad72" /><text x="700" y="508" fill="#175b33">Đã kết nối</text>
+<rect x="391" y="587" width="148" height="58" rx="15" fill="#e4f2eb" stroke="#78a99a" /><text x="465" y="622" fill="#153832">Thử lại</text>
+<rect x="608" y="587" width="184" height="58" rx="15" fill="#e4f2eb" stroke="#78a99a" /><text x="700" y="622" fill="#153832">Hiển thị bàn cờ</text>
+<rect x="260" y="705" width="200" height="58" rx="15" fill="#e4f2eb" stroke="#78a99a" /><text x="360" y="740" fill="#153832">Nhấn vào bàn</text>
+<rect x="597" y="705" width="206" height="58" rx="15" fill="#e4f2eb" stroke="#78a99a" /><text x="700" y="740" fill="#153832">Đồng hồ đếm ngược</text>
+<rect x="635" y="797" width="130" height="42" rx="21" fill="#184f45" stroke="#184f45" /><text x="700" y="824" fill="white">Về sảnh</text>
+<rect x="92" y="145" width="76" height="30" rx="15" fill="#fff3f9" stroke="#edcadd" /><text x="130" y="166" fill="#a82a60">Không</text>
+<rect x="668" y="145" width="52" height="30" rx="15" fill="#fff3f9" stroke="#edcadd" /><text x="694" y="166" fill="#a82a60">Có</text>
+<rect x="427" y="429" width="76" height="30" rx="15" fill="#fff3f9" stroke="#edcadd" /><text x="465" y="450" fill="#a82a60">Không</text>
+<rect x="674" y="429" width="52" height="30" rx="15" fill="#fff3f9" stroke="#edcadd" /><text x="700" y="450" fill="#a82a60">Có</text></g></svg>
+
