@@ -191,24 +191,9 @@ Các ca kiểm thử dưới đây chạy trên màn hình xem với dữ liệu
 
 Ảnh chụp thực tế khi chạy ứng dụng (lưu trong thư mục ảnh của tài liệu, ví dụ `DOCX/images/`):
 
-- Hình 1. Màn hình xem trận 15×15 (TC01): *(chèn ảnh)*
-- Hình 2. Cảnh báo khi click lên bàn cờ (TC02): *(chèn ảnh)*
-- Hình 3. Cảnh báo hết giờ (TC03): *(chèn ảnh)*
-- Hình 4. Bàn 13×13, 19×19, 22×22 (TC05): *(chèn ảnh)*
+- Hình 1. Màn hình xem trận 15×15 (TC01): *(chèn ảnh)* chưa có
+- Hình 2. Cảnh báo khi click lên bàn cờ (TC02): *(chèn ảnh)* chưa có
+- Hình 3. Cảnh báo hết giờ (TC03): *(chèn ảnh)* chưa có
+- Hình 4. Bàn 13×13, 19×19, 22×22 (TC05): *(chèn ảnh)* chưa có
 
 ---
-
-## 6. Nội dung tóm tắt gợi ý cho Slide thuyết trình
-
-- **Slide 1 — Vai trò khán giả và quyền chỉ xem (`SCRUM-07`):**
-  - Khán giả xem được danh sách trận, bàn cờ và đồng hồ, **không được đánh hay thay đổi trận**.
-  - Quyền chỉ xem chặn hai lớp: giao diện (`SetReadOnlyBoard`) và Server từ chối mọi `MOVE` của khán giả.
-  - Khán giả rời phòng, trận vẫn tiếp tục.
-- **Slide 2 — Giao diện và luồng xem trận:**
-  - `MatchListView`: danh sách trận, chọn trận để vào xem.
-  - `SpectatorView`: bàn cờ chỉ đọc 13/15/19/22, vai trò, lượt, đồng hồ, trạng thái xem, nút **Rời phòng**.
-  - Luồng: chọn trận → nhận trạng thái → xem → rời phòng.
-- **Slide 3 — Trạng thái xem và minh chứng:**
-  - Các trạng thái `Connecting`, `Watching`, `Warning`, `Left` với màu hiển thị khác nhau.
-  - Ba hàm chính: `InitializeSpectatorView()`, `SetReadOnlyBoard()`, `ShowWatchStatus()`.
-  - Ảnh chạy thử và bảng kiểm thử TC01–TC06; các tuần sau nối Server để đồng bộ thật.
