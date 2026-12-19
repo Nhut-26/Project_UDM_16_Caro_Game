@@ -1,5 +1,5 @@
 # CẤU HÌNH MẠNG VÀ CÁCH CHẠY CLIENT
-**(SCRUM-XX)**
+**(SCRUM-06)**
 
 **Dự án:** UDM 16 – Game Caro trực tuyến
 
@@ -368,31 +368,7 @@ Các hình ảnh cần bổ sung sau khi chạy chương trình:
 
 ---
 
-## 8. Nội dung tóm tắt cho Slide thuyết trình
-
-**Slide 1 – Cấu hình mạng**
-
-- Sử dụng file `App.config` để lưu IP, Port và Timeout.
-- Lớp `ClientConfig` đọc và kiểm tra thông tin cấu hình.
-- Hạn chế sửa trực tiếp thông số trong code.
-
-**Slide 2 – Kết nối TCP**
-
-- Sử dụng `TcpClient` để kết nối Server.
-- Sử dụng `async/await` để thực hiện kết nối bất đồng bộ.
-- Sử dụng `Task.WhenAny()` để xử lý Timeout.
-- Sử dụng `CancellationToken` để hỗ trợ hủy tác vụ.
-
-**Slide 3 – Ngắt kết nối và kiểm thử**
-
-- `DisconnectAsync()` đóng kết nối TCP.
-- Kiểm tra IP, Port đúng và sai.
-- Kiểm tra Timeout và hủy tác vụ.
-- Kiểm tra khả năng tương tác của giao diện khi kết nối.
-
----
-
-## 9. Kết luận
+## 8. Kết luận
 
 Phần cấu hình mạng và kết nối Client là thành phần nền tảng trong kiến trúc Client–Server của trò chơi Caro trực tuyến.
 
