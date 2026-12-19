@@ -10,7 +10,10 @@ using Timer = System.Windows.Forms.Timer;
 
 namespace Caro.Client.Views
 {
-
+    /// <summary>
+    /// TUẦN 1 - Màn hình khán giả: xem trận ở chế độ CHỈ ĐỌC (bàn 13/15/19/22), dùng dữ liệu mẫu.
+    /// Chưa kết nối Server; phần đồng bộ thật làm ở các tuần sau.
+    /// </summary>
     public class SpectatorView : Form
     {
         private readonly WatchSnapshot _snapshot;
@@ -122,7 +125,14 @@ namespace Caro.Client.Views
             if (_secondsLeft > 0) _secondsLeft--;
             UpdateTimerLabel();
             if (_secondsLeft == 0)
-                ShowWatchStatus("Hết giờ - chờ Server xử lý theo luật.", WatchState.Warning);
+            {
+                // Dừng đồng hồ khi hết thời gian
+                _clock.Stop();
+
+                ShowWatchStatus(
+                    "Hết giờ - chờ Server xử lý theo luật.",
+                    WatchState.Warning);
+            }
         }
 
         private void UpdateTimerLabel()
@@ -151,7 +161,10 @@ namespace Caro.Client.Views
         }
     }
 
-
+    /// <summary>
+    /// Bàn cờ TẠM để màn hình xem chạy được ở tuần 1. Khi người phụ trách Client WinForms
+    /// có BoardControl.cs thì thay lớp này bằng BoardControl của họ.
+    /// </summary>
     public class SpectatorBoardPanel : Panel
     {
         private readonly int _size, _cell;
@@ -287,7 +300,13 @@ namespace Caro.Client.Views
                 cells[moves[i][0] + offset, moves[i][1] + offset] = (i % 2 == 0) ? 'X' : 'O';
 
             var list = GetMatches(boardSize);
-            WatchMatchInfo info = list.Find(m => m.MatchId == matchId) ?? list[0];
+            WatchMatchInfo info = list.Find(m => m.MatchId == matchId);
+
+            // Kiểm tra mã trận có tồn tại không (KHÔNG tự trả về trận đầu tiên)
+            if (info == null)
+            {
+                throw new ArgumentException("Trận đấu không tồn tại.");
+            }
             return new WatchSnapshot
             {
                 Info = info,
