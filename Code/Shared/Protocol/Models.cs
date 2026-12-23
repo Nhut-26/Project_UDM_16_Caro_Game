@@ -9,7 +9,7 @@ public sealed class MessageEnvelope
 
     public string Type { get; set; } = string.Empty;
 
-    public string? RequestId { get; set; };
+    public string? RequestId { get; set; }
 
     public JsonElement Payload { get; set; }
 }
