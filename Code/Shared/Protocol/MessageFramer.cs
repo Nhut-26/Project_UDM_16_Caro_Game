@@ -60,16 +60,26 @@ public static class MessageFramer
         return (int)bodyLength;
     }
 
+
     public static void ValidateEnvelope(MessageEnvelope envelope)
     {
         ArgumentNullException.ThrowIfNull(envelope);
+
+        if (envelope.Version != 1)
+        {
+            throw new InvalidDataException(ProtocolErrorCodes.UnsupportedVersion);
+        }
 
         if (string.IsNullOrWhiteSpace(envelope.Type))
         {
             throw new InvalidDataException("Message type is required.");
         }
 
-        if (string.IsNullOrWhiteSpace(envelope.RequestId))
+        bool requiresRequestId =
+            envelope.Type.EndsWith("_REQUEST", StringComparison.Ordinal)
+            || envelope.Type.EndsWith("_RESPONSE", StringComparison.Ordinal);
+
+        if (requiresRequestId && string.IsNullOrWhiteSpace(envelope.RequestId))
         {
             throw new InvalidDataException("Request ID is required.");
         }
@@ -80,4 +90,14 @@ public static class MessageFramer
             throw new InvalidDataException("Message payload is required.");
         }
     }
+
+    private static bool IsServerPushMessage(string type)
+    {
+        return type is
+            ProtocolMessageTypes.GameStarted or
+            ProtocolMessageTypes.OpponentMoved or
+            ProtocolMessageTypes.GameOver or
+            ProtocolMessageTypes.PlayerDisconnected;
+    }
 }
+
