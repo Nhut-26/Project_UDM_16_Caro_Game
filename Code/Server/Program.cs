@@ -1,4 +1,5 @@
 using Server.Configuration;
+using Server.Lobby;
 using Server.Logging;
 using Server.Networking;
 
@@ -8,7 +9,11 @@ try
 {
     ServerOptions options = ServerOptions.Load(args);
     logger.LogServerInfo(
-        $"Configuration loaded: bind={options.BindIp}:{options.Port} timeout={options.SessionTimeoutSeconds}s maxBytes={options.MaxMessageBytes}");
+        $"Configuration loaded: bind={options.BindIp}:{options.Port} timeout={options.SessionTimeoutSeconds}s inviteTimeout={options.InviteTimeoutSeconds}s maxBytes={options.MaxMessageBytes}");
+
+    LobbyService lobbyService = new(logger);
+    InviteService inviteService = new(lobbyService, logger, options.InviteTimeout);
+    LobbyMessageHandler messageHandler = new(lobbyService, inviteService, logger);
 
     using CancellationTokenSource shutdownCts = new();
 
@@ -34,7 +39,16 @@ try
 
     try
     {
-        await using SocketServer server = new(options, logger);
+        await using SocketServer server = new(
+            options,
+            logger,
+            messageHandler.HandleAsync,
+            async (session, _) =>
+            {
+                await inviteService.CancelInvitesForSessionAsync(session.SessionId).ConfigureAwait(false);
+                lobbyService.RemovePlayerBySession(session.SessionId);
+            });
+
         await server.StartAsync(shutdownCts.Token);
     }
     finally
