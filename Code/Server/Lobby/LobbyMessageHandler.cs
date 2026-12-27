@@ -6,6 +6,8 @@ namespace Server.Lobby;
 
 public sealed class LobbyMessageHandler
 {
+    public const int ProtocolVersion = 1;
+
     private readonly LobbyService _lobbyService;
     private readonly InviteService _inviteService;
     private readonly ServerLogger _logger;
@@ -30,75 +32,97 @@ public sealed class LobbyMessageHandler
         }
         catch (JsonException)
         {
-            await SendErrorAsync(session, "INVALID_JSON", "Message must be a valid JSON object.", cancellationToken).ConfigureAwait(false);
+            await SendErrorAsync(session, null, "INVALID_JSON", "Message must be a valid JSON object.", cancellationToken).ConfigureAwait(false);
             return;
         }
 
         using (document)
         {
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
             {
-                await SendErrorAsync(session, "INVALID_MESSAGE", "Message root must be a JSON object.", cancellationToken).ConfigureAwait(false);
+                await SendErrorAsync(session, null, "INVALID_ENVELOPE", "Message root must be a JSON object.", cancellationToken).ConfigureAwait(false);
                 return;
             }
 
-            if (!TryGetString(document.RootElement, "type", out string? messageType) || string.IsNullOrWhiteSpace(messageType))
+            TryGetString(root, "requestId", out string? requestId);
+
+            if (!TryGetInt(root, "version", out int version) || version != ProtocolVersion)
             {
-                await SendErrorAsync(session, "MISSING_TYPE", "Message 'type' field is required.", cancellationToken).ConfigureAwait(false);
+                await SendErrorAsync(session, requestId, "UNSUPPORTED_VERSION", $"Protocol version {ProtocolVersion} is required.", cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (!TryGetString(root, "type", out string? messageType) || string.IsNullOrWhiteSpace(messageType))
+            {
+                await SendErrorAsync(session, requestId, "INVALID_ENVELOPE", "Message 'type' field is required.", cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             string normalizedType = messageType.Trim().ToUpperInvariant();
+            if (normalizedType.EndsWith("_REQUEST", StringComparison.Ordinal) && string.IsNullOrWhiteSpace(requestId))
+            {
+                await SendErrorAsync(session, null, "INVALID_ENVELOPE", "Request ID is required for request messages.", cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (!root.TryGetProperty("payload", out JsonElement payload) || payload.ValueKind != JsonValueKind.Object)
+            {
+                await SendErrorAsync(session, requestId, "INVALID_ENVELOPE", "Message 'payload' object is required.", cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             switch (normalizedType)
             {
-                case "JOIN_LOBBY":
-                    await HandleJoinLobbyAsync(session, document.RootElement, cancellationToken).ConfigureAwait(false);
+                case "JOIN_LOBBY_REQUEST":
+                    await HandleJoinLobbyAsync(session, requestId, payload, cancellationToken).ConfigureAwait(false);
                     break;
 
-                case "LIST_ONLINE":
-                    await HandleListOnlineAsync(session, cancellationToken).ConfigureAwait(false);
+                case "LIST_ONLINE_REQUEST":
+                    await HandleListOnlineAsync(session, requestId, cancellationToken).ConfigureAwait(false);
                     break;
 
-                case "LIST_MATCHES":
-                    await HandleListMatchesAsync(session, cancellationToken).ConfigureAwait(false);
+                case "LIST_MATCHES_REQUEST":
+                    await HandleListMatchesAsync(session, requestId, cancellationToken).ConfigureAwait(false);
                     break;
 
-                case "SEND_INVITE":
-                    await HandleSendInviteAsync(session, document.RootElement, cancellationToken).ConfigureAwait(false);
+                case "SEND_INVITE_REQUEST":
+                    await HandleSendInviteAsync(session, requestId, payload, cancellationToken).ConfigureAwait(false);
                     break;
 
-                case "ACCEPT_INVITE":
-                    await HandleAcceptInviteAsync(session, document.RootElement, cancellationToken).ConfigureAwait(false);
+                case "ACCEPT_INVITE_REQUEST":
+                    await HandleAcceptInviteAsync(session, requestId, payload, cancellationToken).ConfigureAwait(false);
                     break;
 
-                case "REJECT_INVITE":
-                    await HandleRejectInviteAsync(session, document.RootElement, cancellationToken).ConfigureAwait(false);
+                case "REJECT_INVITE_REQUEST":
+                    await HandleRejectInviteAsync(session, requestId, payload, cancellationToken).ConfigureAwait(false);
                     break;
 
                 default:
                     _logger.LogError("PROTOCOL", $"Unsupported message type '{normalizedType}'.", session.SessionId);
-                    await SendErrorAsync(session, "UNKNOWN_TYPE", $"Unsupported message type '{normalizedType}'.", cancellationToken).ConfigureAwait(false);
+                    await SendErrorAsync(session, requestId, "UNKNOWN_MESSAGE_TYPE", $"Unsupported message type '{normalizedType}'.", cancellationToken).ConfigureAwait(false);
                     break;
             }
         }
     }
 
-    private async Task HandleJoinLobbyAsync(ClientSession session, JsonElement root, CancellationToken cancellationToken)
+    private async Task HandleJoinLobbyAsync(ClientSession session, string? requestId, JsonElement payload, CancellationToken cancellationToken)
     {
-        TryGetString(root, "nickname", out string? nickname);
+        TryGetString(payload, "nickname", out string? nickname);
         LobbyJoinResult result = _lobbyService.JoinLobbyByNickname(session.SessionId, nickname, session);
 
         if (!result.Success || result.Player is null)
         {
-            await SendErrorAsync(session, result.ErrorCode, result.Message, cancellationToken).ConfigureAwait(false);
+            await SendErrorAsync(session, requestId, result.ErrorCode, result.Message, cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        await SendJsonAsync(
+        await SendEnvelopeAsync(
             session,
+            "JOIN_LOBBY_RESPONSE",
+            requestId,
             new
             {
-                type = "JOIN_LOBBY_OK",
                 sessionId = result.Player.SessionId,
                 nickname = result.Player.Nickname,
                 status = result.Player.Status.ToString()
@@ -106,14 +130,15 @@ public sealed class LobbyMessageHandler
             cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task HandleListOnlineAsync(ClientSession session, CancellationToken cancellationToken)
+    private async Task HandleListOnlineAsync(ClientSession session, string? requestId, CancellationToken cancellationToken)
     {
         IReadOnlyList<OnlinePlayerInfo> players = _lobbyService.ListOnlinePlayers();
-        await SendJsonAsync(
+        await SendEnvelopeAsync(
             session,
+            "LIST_ONLINE_RESPONSE",
+            requestId,
             new
             {
-                type = "ONLINE_PLAYERS",
                 players = players.Select(player => new
                 {
                     sessionId = player.SessionId,
@@ -125,14 +150,15 @@ public sealed class LobbyMessageHandler
             cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task HandleListMatchesAsync(ClientSession session, CancellationToken cancellationToken)
+    private async Task HandleListMatchesAsync(ClientSession session, string? requestId, CancellationToken cancellationToken)
     {
         IReadOnlyList<ActiveMatchInfo> matches = _lobbyService.ListActiveMatches();
-        await SendJsonAsync(
+        await SendEnvelopeAsync(
             session,
+            "LIST_MATCHES_RESPONSE",
+            requestId,
             new
             {
-                type = "ACTIVE_MATCHES",
                 matches = matches.Select(match => new
                 {
                     matchId = match.MatchId,
@@ -149,10 +175,10 @@ public sealed class LobbyMessageHandler
             cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task HandleSendInviteAsync(ClientSession session, JsonElement root, CancellationToken cancellationToken)
+    private async Task HandleSendInviteAsync(ClientSession session, string? requestId, JsonElement payload, CancellationToken cancellationToken)
     {
-        TryGetString(root, "targetSessionId", out string? targetSessionId);
-        int boardSize = TryGetInt(root, "boardSize", out int parsedBoardSize) ? parsedBoardSize : 0;
+        TryGetString(payload, "targetSessionId", out string? targetSessionId);
+        int boardSize = TryGetInt(payload, "boardSize", out int parsedBoardSize) ? parsedBoardSize : 0;
 
         InviteActionResult result = await _inviteService.SendInviteAsync(
             session.SessionId,
@@ -160,64 +186,119 @@ public sealed class LobbyMessageHandler
             boardSize,
             cancellationToken).ConfigureAwait(false);
 
-        if (!result.Success)
+        if (!result.Success || result.Invite is null)
         {
-            await SendErrorAsync(session, result.ErrorCode, result.Message, cancellationToken).ConfigureAwait(false);
+            await SendErrorAsync(session, requestId, result.ErrorCode, result.Message, cancellationToken).ConfigureAwait(false);
+            return;
         }
+
+        await SendEnvelopeAsync(
+            session,
+            "SEND_INVITE_RESPONSE",
+            requestId,
+            new
+            {
+                inviteId = result.Invite.InviteId,
+                toSessionId = result.Invite.TargetSessionId,
+                toNickname = result.Invite.TargetNickname,
+                boardSize = result.Invite.BoardSize,
+                expiresAt = result.Invite.ExpiresAt
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task HandleAcceptInviteAsync(ClientSession session, JsonElement root, CancellationToken cancellationToken)
+    private async Task HandleAcceptInviteAsync(ClientSession session, string? requestId, JsonElement payload, CancellationToken cancellationToken)
     {
-        TryGetString(root, "inviteId", out string? inviteId);
+        TryGetString(payload, "inviteId", out string? inviteId);
 
         InviteActionResult result = await _inviteService.AcceptInviteAsync(
             inviteId ?? string.Empty,
             session.SessionId,
             cancellationToken).ConfigureAwait(false);
 
-        if (!result.Success)
+        if (!result.Success || result.Invite is null || result.Match is null)
         {
-            await SendErrorAsync(session, result.ErrorCode, result.Message, cancellationToken).ConfigureAwait(false);
+            await SendErrorAsync(session, requestId, result.ErrorCode, result.Message, cancellationToken).ConfigureAwait(false);
+            return;
         }
+
+        await SendEnvelopeAsync(
+            session,
+            "ACCEPT_INVITE_RESPONSE",
+            requestId,
+            new
+            {
+                inviteId = result.Invite.InviteId,
+                matchId = result.Match.MatchId,
+                boardSize = result.Match.BoardSize,
+                playerXSessionId = result.Match.PlayerXSessionId,
+                playerXNickname = result.Match.PlayerXNickname,
+                playerOSessionId = result.Match.PlayerOSessionId,
+                playerONickname = result.Match.PlayerONickname
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task HandleRejectInviteAsync(ClientSession session, JsonElement root, CancellationToken cancellationToken)
+    private async Task HandleRejectInviteAsync(ClientSession session, string? requestId, JsonElement payload, CancellationToken cancellationToken)
     {
-        TryGetString(root, "inviteId", out string? inviteId);
+        TryGetString(payload, "inviteId", out string? inviteId);
 
         InviteActionResult result = await _inviteService.RejectInviteAsync(
             inviteId ?? string.Empty,
             session.SessionId,
             cancellationToken).ConfigureAwait(false);
 
-        if (!result.Success)
+        if (!result.Success || result.Invite is null)
         {
-            await SendErrorAsync(session, result.ErrorCode, result.Message, cancellationToken).ConfigureAwait(false);
+            await SendErrorAsync(session, requestId, result.ErrorCode, result.Message, cancellationToken).ConfigureAwait(false);
+            return;
         }
-    }
 
-    private static Task SendErrorAsync(ClientSession session, string code, string message, CancellationToken cancellationToken)
-    {
-        return SendJsonAsync(
+        await SendEnvelopeAsync(
             session,
+            "REJECT_INVITE_RESPONSE",
+            requestId,
             new
             {
-                type = "ERROR",
+                inviteId = result.Invite.InviteId,
+                fromSessionId = result.Invite.SenderSessionId,
+                fromNickname = result.Invite.SenderNickname,
+                toSessionId = result.Invite.TargetSessionId,
+                toNickname = result.Invite.TargetNickname
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private static Task SendErrorAsync(ClientSession session, string? requestId, string code, string message, CancellationToken cancellationToken)
+    {
+        return SendEnvelopeAsync(
+            session,
+            "ERROR",
+            requestId,
+            new
+            {
                 code,
                 message
             },
             cancellationToken);
     }
 
-    private static Task SendJsonAsync(ClientSession session, object payload, CancellationToken cancellationToken)
+    private static Task SendEnvelopeAsync(ClientSession session, string type, string? requestId, object payload, CancellationToken cancellationToken)
     {
         if (session.IsClosed)
         {
             return Task.CompletedTask;
         }
 
-        string jsonLine = JsonSerializer.Serialize(payload);
-        return session.SendLineAsync(jsonLine, cancellationToken);
+        string jsonEnvelope = JsonSerializer.Serialize(new
+        {
+            version = ProtocolVersion,
+            type,
+            requestId,
+            payload
+        });
+
+        return session.SendFrameAsync(jsonEnvelope, cancellationToken);
     }
 
     private static bool TryGetString(JsonElement root, string propertyName, out string? value)

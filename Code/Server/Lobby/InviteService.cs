@@ -163,27 +163,14 @@ public sealed class InviteService
         _logger.LogServerInfo(
             $"Invite sent: id={invite.InviteId} from={invite.SenderNickname}({invite.SenderSessionId}) to={invite.TargetNickname}({invite.TargetSessionId}) board={invite.BoardSize}x{invite.BoardSize}");
 
-        await NotifySessionAsync(
+        await NotifyEventAsync(
             invite.TargetSessionId,
+            "INVITE_RECEIVED",
             new
             {
-                type = "INVITE_RECEIVED",
                 inviteId = invite.InviteId,
                 fromSessionId = invite.SenderSessionId,
                 fromNickname = invite.SenderNickname,
-                boardSize = invite.BoardSize,
-                expiresAt = invite.ExpiresAt
-            },
-            cancellationToken).ConfigureAwait(false);
-
-        await NotifySessionAsync(
-            invite.SenderSessionId,
-            new
-            {
-                type = "INVITE_SENT",
-                inviteId = invite.InviteId,
-                toSessionId = invite.TargetSessionId,
-                toNickname = invite.TargetNickname,
                 boardSize = invite.BoardSize,
                 expiresAt = invite.ExpiresAt
             },
@@ -305,20 +292,20 @@ public sealed class InviteService
         _logger.LogServerInfo(
             $"Invite accepted: id={acceptedInvite.InviteId} match={createdMatch.MatchId} board={createdMatch.BoardSize}x{createdMatch.BoardSize}");
 
-        object matchPayload = new
-        {
-            type = "INVITE_ACCEPTED",
-            inviteId = acceptedInvite.InviteId,
-            matchId = createdMatch.MatchId,
-            boardSize = createdMatch.BoardSize,
-            playerXSessionId = createdMatch.PlayerXSessionId,
-            playerXNickname = createdMatch.PlayerXNickname,
-            playerOSessionId = createdMatch.PlayerOSessionId,
-            playerONickname = createdMatch.PlayerONickname
-        };
-
-        await NotifySessionAsync(acceptedInvite.SenderSessionId, matchPayload, cancellationToken).ConfigureAwait(false);
-        await NotifySessionAsync(acceptedInvite.TargetSessionId, matchPayload, cancellationToken).ConfigureAwait(false);
+        await NotifyEventAsync(
+            acceptedInvite.SenderSessionId,
+            "INVITE_ACCEPTED",
+            new
+            {
+                inviteId = acceptedInvite.InviteId,
+                matchId = createdMatch.MatchId,
+                boardSize = createdMatch.BoardSize,
+                playerXSessionId = createdMatch.PlayerXSessionId,
+                playerXNickname = createdMatch.PlayerXNickname,
+                playerOSessionId = createdMatch.PlayerOSessionId,
+                playerONickname = createdMatch.PlayerONickname
+            },
+            cancellationToken).ConfigureAwait(false);
 
         foreach (InviteRecord cancelled in cancelledPeers)
         {
@@ -382,18 +369,18 @@ public sealed class InviteService
         _logger.LogServerInfo(
             $"Invite rejected: id={rejectedInvite.InviteId} by={rejectedInvite.TargetNickname}({rejectedInvite.TargetSessionId})");
 
-        object rejectPayload = new
-        {
-            type = "INVITE_REJECTED",
-            inviteId = rejectedInvite.InviteId,
-            fromSessionId = rejectedInvite.SenderSessionId,
-            fromNickname = rejectedInvite.SenderNickname,
-            toSessionId = rejectedInvite.TargetSessionId,
-            toNickname = rejectedInvite.TargetNickname
-        };
-
-        await NotifySessionAsync(rejectedInvite.SenderSessionId, rejectPayload, cancellationToken).ConfigureAwait(false);
-        await NotifySessionAsync(rejectedInvite.TargetSessionId, rejectPayload, cancellationToken).ConfigureAwait(false);
+        await NotifyEventAsync(
+            rejectedInvite.SenderSessionId,
+            "INVITE_REJECTED",
+            new
+            {
+                inviteId = rejectedInvite.InviteId,
+                fromSessionId = rejectedInvite.SenderSessionId,
+                fromNickname = rejectedInvite.SenderNickname,
+                toSessionId = rejectedInvite.TargetSessionId,
+                toNickname = rejectedInvite.TargetNickname
+            },
+            cancellationToken).ConfigureAwait(false);
 
         return new InviteActionResult(true, string.Empty, "Invite rejected.", rejectedInvite);
     }
@@ -485,16 +472,15 @@ public sealed class InviteService
     {
         object payload = new
         {
-            type = "INVITE_CANCELLED",
             inviteId = invite.InviteId,
             reason
         };
 
-        await NotifySessionAsync(invite.SenderSessionId, payload, cancellationToken).ConfigureAwait(false);
-        await NotifySessionAsync(invite.TargetSessionId, payload, cancellationToken).ConfigureAwait(false);
+        await NotifyEventAsync(invite.SenderSessionId, "INVITE_CANCELLED", payload, cancellationToken).ConfigureAwait(false);
+        await NotifyEventAsync(invite.TargetSessionId, "INVITE_CANCELLED", payload, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task NotifySessionAsync(string sessionId, object payload, CancellationToken cancellationToken)
+    private async Task NotifyEventAsync(string sessionId, string eventType, object payload, CancellationToken cancellationToken)
     {
         if (!_lobbyService.TryGetSession(sessionId, out ClientSession? session) || session is null || session.IsClosed)
         {
@@ -503,8 +489,15 @@ public sealed class InviteService
 
         try
         {
-            string jsonLine = JsonSerializer.Serialize(payload);
-            await session.SendLineAsync(jsonLine, cancellationToken).ConfigureAwait(false);
+            string jsonEnvelope = JsonSerializer.Serialize(new
+            {
+                version = 1,
+                type = eventType,
+                requestId = (string?)null,
+                payload
+            });
+
+            await session.SendFrameAsync(jsonEnvelope, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception)
         {

@@ -57,14 +57,19 @@ try
                     {
                         string notification = System.Text.Json.JsonSerializer.Serialize(new
                         {
+                            version = LobbyMessageHandler.ProtocolVersion,
                             type = "PLAYER_DISCONNECTED",
-                            matchId = match.MatchId,
-                            disconnectedSessionId = session.SessionId,
-                            disconnectedNickname,
-                            reason
+                            requestId = (string?)null,
+                            payload = new
+                            {
+                                matchId = match.MatchId,
+                                disconnectedSessionId = session.SessionId,
+                                disconnectedNickname,
+                                reason
+                            }
                         });
 
-                        await remainingSession.SendLineAsync(notification).ConfigureAwait(false);
+                        await remainingSession.SendFrameAsync(notification).ConfigureAwait(false);
                     }
                 }
             });
