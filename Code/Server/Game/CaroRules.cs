@@ -13,12 +13,18 @@ namespace Server.Game
         // Kiem tra nguoi choi thang hay chua
         public static bool CheckWin(GameState state, int row, int col)
         {
-            Player? player = state.Board[row, col];
+          // Kiem tra toa do truoc khi truy cap
+           if (!IsInsideBoard(state, row, col))
+            {
+                return false;
+            }
+           Player? player = state.Board[row, col];
 
             if (player == null)
             {
                 return false;
             }
+
             int[,] directions =
             {
                 { 0, 1 },// Ngang
@@ -80,13 +86,21 @@ namespace Server.Game
         }
 
         // Kiem tra van co co hoa hay khong
+        // Kiem tra van co co hoa hay khong
         public static bool IsDraw(GameState state)
         {
             for (int row = 0; row < state.BoardSize; row++)
             {
                 for (int col = 0; col < state.BoardSize; col++)
                 {
+                    // Neu van con o trong thi chua hoa
                     if (state.Board[row, col] == null)
+                    {
+                        return false;
+                    }
+
+                    // Neu co nguoi choi da thang thi khong phai hoa
+                    if (CheckWin(state, row, col))
                     {
                         return false;
                     }
