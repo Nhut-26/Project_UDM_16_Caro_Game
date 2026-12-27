@@ -71,6 +71,69 @@ namespace CaroClient.Controllers
                 cancellationTokenSource.Token);
         }
 
+        // Yêu cầu tham gia Lobby
+        public async Task<MessageEnvelope> JoinLobbyAsync(string nickname)
+        {
+            return await SendLobbyRequestAsync(
+                "JOIN_LOBBY_REQUEST",
+                new
+                {
+                    nickname = nickname
+                });
+        }
+
+        // Yêu cầu danh sách người chơi online
+        public async Task<MessageEnvelope> ListOnlineAsync()
+        {
+            return await SendLobbyRequestAsync(
+                "LIST_ONLINE_REQUEST",
+                new { });
+        }
+
+        // Yêu cầu danh sách trận đấu
+        public async Task<MessageEnvelope> ListMatchesAsync()
+        {
+            return await SendLobbyRequestAsync(
+                "LIST_MATCHES_REQUEST",
+                new { });
+        }
+
+        // Yêu cầu gửi lời mời
+        public async Task<MessageEnvelope> SendInviteAsync(
+            string targetSessionId,
+            int boardSize)
+        {
+            return await SendLobbyRequestAsync(
+                "SEND_INVITE_REQUEST",
+                new
+                {
+                    targetSessionId = targetSessionId,
+                    boardSize = boardSize
+                });
+        }
+
+        // Yêu cầu chấp nhận lời mời
+        public async Task<MessageEnvelope> AcceptInviteAsync(string inviteId)
+        {
+            return await SendLobbyRequestAsync(
+                "ACCEPT_INVITE_REQUEST",
+                new
+                {
+                    inviteId = inviteId
+                });
+        }
+
+        // Yêu cầu từ chối lời mời
+        public async Task<MessageEnvelope> RejectInviteAsync(string inviteId)
+        {
+            return await SendLobbyRequestAsync(
+                "REJECT_INVITE_REQUEST",
+                new
+                {
+                    inviteId = inviteId
+                });
+        }
+
         // Yêu cầu tạo phòng
         public async Task<MessageEnvelope> CreateRoomAsync()
         {
