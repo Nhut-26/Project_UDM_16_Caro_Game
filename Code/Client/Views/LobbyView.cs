@@ -523,6 +523,15 @@ public class LobbyView : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        #if DEBUG
+                // Nhấn F2 để thử nhận lời mời của Thịnh.
+                if (inLobby && keyData == Keys.F2)
+                {
+                    ShowInvite(3, 19);
+                    return true;
+                }
+        #endif
+
         if (inLobby && keyData == Keys.Escape)
         {
             LeaveLobby();
@@ -754,6 +763,45 @@ public class LobbyView : Form
     {
         MessageBox.Show(this, "Danh sách trận sẽ được kết nối ở bước tích hợp SCRUM-14.",
             "Xem trận đấu");
+    }
+
+    // Làm tối sảnh trong lúc người chơi xem lời mời.
+    Form CreateInviteShade()
+    {
+        return new Form
+        {
+            ShowInTaskbar = false,
+            FormBorderStyle = FormBorderStyle.None,
+            StartPosition = FormStartPosition.Manual,
+            BackColor = Hex("082E27"),
+            Bounds = RectangleToScreen(ClientRectangle),
+            Opacity = 0.44
+        };
+    }
+
+    void ShowInvite(int id, int size)
+    {
+        if (!inLobby || waiting || IsDisposed) return;
+
+        using var shade = CreateInviteShade();
+        using var dialog = new InviteDialog(players[id], id, size, Zoom, Avatar);
+        shade.Show(this);
+        DialogResult result = dialog.ShowDialog(shade);
+        shade.Hide();
+        Activate();
+
+        if (result == DialogResult.Yes)
+            AcceptSampleInvite(id, size);
+    }
+
+    // Dữ liệu mẫu, chưa gửi phản hồi qua Server.
+    void AcceptSampleInvite(int id, int size)
+    {
+        selectedPlayer = id;
+        SelectBoardSize(size);
+        Invalidate();
+        MessageBox.Show(this, $"Bạn đã chấp nhận lời mời của {players[id]}. Bàn {size} × {size}.",
+            "Bản thử");
     }
 
 }
