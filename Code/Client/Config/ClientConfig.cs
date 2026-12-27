@@ -1,9 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Configuration;
 using System.Linq;
-using System.Net;
 using System.Text;
+using System.Configuration;
 using System.Threading.Tasks;
 
 namespace CaroClient.Config
@@ -11,45 +10,50 @@ namespace CaroClient.Config
     public class ClientConfig
     {
         // Địa chỉ IP của Server
-        public string ServerIP { get; set; } = string.Empty;
+        public string ServerIP { get; set; }
 
         // Cổng kết nối của Server
         public int ServerPort { get; set; }
 
-        // Thời gian chờ (mili giây)
+        // Thời gian chờ kết nối (mili giây)
         public int Timeout { get; set; }
 
-        // Đọc cấu hình từ App.config
+        // Hàm đọc cấu hình từ App.config
         public static ClientConfig LoadClientConfig()
         {
-            string? ip = ConfigurationManager.AppSettings["ServerIP"];
-            string? port = ConfigurationManager.AppSettings["ServerPort"];
-            string? timeout = ConfigurationManager.AppSettings["Timeout"];
+            // Đọc IP từ file cấu hình
+            string ip = ConfigurationManager.AppSettings["ServerIP"];
 
-            // Kiểm tra IP
-            if (string.IsNullOrWhiteSpace(ip) ||
-                !IPAddress.TryParse(ip.Trim(), out _))
-            {
-                throw new Exception("Địa chỉ IP Server không hợp lệ!");
-            }
+            // Đọc Port từ file cấu hình
+            string port = ConfigurationManager.AppSettings["ServerPort"];
 
-            // Kiểm tra Port
-            if (!int.TryParse(port, out int portNumber) ||
+            // Đọc Timeout từ file cấu hình
+            string timeout = ConfigurationManager.AppSettings["Timeout"];
+
+            // Kiểm tra cấu hình có bị thiếu không
+            if (string.IsNullOrWhiteSpace(ip))
+                throw new Exception("Chưa cấu hình địa chỉ IP Server!");
+
+            // Kiểm tra Port có hợp lệ không
+            int portNumber;
+            if (!int.TryParse(port, out portNumber) ||
                 portNumber < 1 || portNumber > 65535)
             {
                 throw new Exception("Port không hợp lệ!");
             }
 
-            // Kiểm tra Timeout
-            if (!int.TryParse(timeout, out int timeoutNumber) ||
+            // Kiểm tra Timeout có hợp lệ không
+            int timeoutNumber;
+            if (!int.TryParse(timeout, out timeoutNumber) ||
                 timeoutNumber <= 0)
             {
                 throw new Exception("Timeout không hợp lệ!");
             }
 
+            // Trả về thông tin cấu hình
             return new ClientConfig
             {
-                ServerIP = ip.Trim(),
+                ServerIP = ip,
                 ServerPort = portNumber,
                 Timeout = timeoutNumber
             };
