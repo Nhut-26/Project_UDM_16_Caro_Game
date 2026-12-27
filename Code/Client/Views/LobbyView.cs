@@ -18,7 +18,6 @@ public class LobbyView : Form
         DoubleBuffered = true;
         ResizeRedraw = true;
 
-        var layout = new TableLayoutPanel();
         layout.ColumnCount = 2;
         layout.RowCount = 1;
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46.33f));
@@ -110,7 +109,6 @@ public class LobbyView : Form
         var inputFrame = new Panel();
         inputFrame.BackColor = Hex("F3F8F4");
 
-        var nicknameBox = new TextBox();
         nicknameBox.PlaceholderText = "Nhập biệt danh";
         nicknameBox.AccessibleName = "Biệt danh";
         nicknameBox.BorderStyle = BorderStyle.None;
@@ -130,7 +128,6 @@ public class LobbyView : Form
         };
         inputFrame.Click += (_, _) => nicknameBox.Focus();
 
-        var joinButton = new Button();
         joinButton.Text = "Vào sảnh     ";
         joinButton.AccessibleName = "Vào sảnh";
         joinButton.Cursor = Cursors.Hand;
@@ -179,10 +176,8 @@ public class LobbyView : Form
                 return;
             }
 
-            // Tạm kiểm tra giao diện. Bước tiếp theo sẽ chuyển sang sảnh online.
-            MessageBox.Show(this, $"Biệt danh: {nickname}", "Kiểm tra giao diện");
+            EnterLobby(nickname, avatar);
         }
-
         (Control Control, int Pixels, FontStyle Style)[] textStyles =
         {
             (nicknameLabel, 17, FontStyle.Bold),
@@ -299,7 +294,7 @@ public class LobbyView : Form
     protected override void OnPaintBackground(PaintEventArgs e)
     {
         base.OnPaintBackground(e);
-        if (Zoom <= 0) return;
+        if (inLobby || Zoom <= 0) return;
         Graphics g = e.Graphics;
         var state = g.Save();
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -476,4 +471,289 @@ public class LobbyView : Form
             Stroke(g, x - 6, y, x + 6, y, "FFDB8F", 3); Stroke(g, x, y - 6, x, y + 6, "FFDB8F", 3);
         }
     }
+
+    // Giữ các control của màn nhập tên để hiện lại khi rời sảnh.
+    readonly TableLayoutPanel layout = new();
+    readonly TextBox nicknameBox = new();
+    readonly Button joinButton = new();
+
+    bool inLobby;
+    string playerName = "";
+    int playerAvatar;
+
+    // Dữ liệu mẫu trong lúc chờ tích hợp với Server.
+    readonly string[] players = { "Minh", "Nhựt", "Nghiệp", "Thịnh", "Nam" };
+    readonly int[] boardSizes = { 13, 15, 19, 22 };
+    int selectedPlayer;
+    int boardSize = 15;
+    bool readyOnly;
+    bool waiting;
+
+    bool IsBusy(int id) => id == 1 || id == 4;
+
+    readonly List<(Rectangle Area, Action Click)> lobbyButtons = new();
+
+    void EnterLobby(string name, int avatarId)
+    {
+        playerName = name;
+        playerAvatar = avatarId;
+        selectedPlayer = 0;
+        boardSize = 15;
+        readyOnly = false;
+        waiting = false;
+        inLobby = true;
+
+        Text = "Caro • Sảnh trực tuyến (dữ liệu mẫu)";
+        AcceptButton = null;
+        layout.Hide();
+        Invalidate();
+    }
+
+    void LeaveLobby()
+    {
+        inLobby = false;
+        lobbyButtons.Clear();
+        Cursor = Cursors.Default;
+        Text = "Caro • Nhập biệt danh";
+        layout.Show();
+        AcceptButton = joinButton;
+        nicknameBox.Focus();
+        Invalidate();
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (inLobby && keyData == Keys.Escape)
+        {
+            LeaveLobby();
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    // Lưu vùng bấm theo tọa độ của bản thiết kế.
+    void AddLobbyButton(int x, int y, int w, int h, Action click)
+    {
+        lobbyButtons.Add((new Rectangle(x, y, w, h), click));
+    }
+
+    Action? FindLobbyButton(Point mouse)
+    {
+        if (!inLobby || Zoom <= 0) return null;
+
+        bool onHeader = mouse.Y < 82 * Zoom;
+        int x = (int)((mouse.X - LeftEdge) / Zoom);
+        int y = (int)((mouse.Y - (onHeader ? 0 : TopEdge)) / Zoom);
+
+        foreach (var button in lobbyButtons)
+        {
+            if ((button.Area.Y < 82) != onHeader) continue;
+            if (button.Area.Contains(x, y)) return button.Click;
+        }
+        return null;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (inLobby)
+            Cursor = FindLobbyButton(e.Location) == null ? Cursors.Default : Cursors.Hand;
+    }
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        if (!inLobby || e.Button != MouseButtons.Left) return;
+
+        Action? click = FindLobbyButton(e.Location);
+        if (click == null) return;
+        click();
+        Invalidate();
+    }
+
+    void DrawPlayerName(Graphics g, int x, int y, int width, string color, bool center = false)
+    {
+        using var font = new Font("Segoe UI", 17, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var brush = new SolidBrush(Hex(color));
+        using var format = new StringFormat(StringFormatFlags.NoWrap)
+        {
+            Trimming = StringTrimming.EllipsisCharacter,
+            LineAlignment = StringAlignment.Center,
+            Alignment = center ? StringAlignment.Center : StringAlignment.Near
+        };
+        g.DrawString(playerName, font, brush, new RectangleF(x, y - 17, width, 34), format);
+    }
+
+    void DrawLobbyHeader(Graphics g)
+    {
+        // Phủ hết chiều ngang cửa sổ, kể cả khi phóng to.
+        var state = g.Save();
+        g.FillRectangle(Brushes.White, -1, -1, ClientSize.Width + 2, 82 * Zoom + 1);
+        Stroke(g, 0, 82 * Zoom, ClientSize.Width, 82 * Zoom, line, Zoom);
+        g.TranslateTransform(LeftEdge, 0);
+        g.ScaleTransform(Zoom, Zoom);
+
+        Box(g, 58, 20, 42, 42, 12, green);
+        Stroke(g, 68, 31, 79, 42, white, 3);
+        Stroke(g, 79, 31, 68, 42, white, 3);
+        Dot(g, 86, 47, 7, "FAD68C");
+        Dot(g, 86, 47, 4, green);
+        LabelAt(g, "Caro", 110, 39, 31, ink, true);
+
+        Dot(g, 796, 41, 5, "E2A348");
+        LabelAt(g, "Dữ liệu mẫu", 808, 40, 15, muted);
+        Stroke(g, 911, 25, 911, 57, line);
+        Avatar(g, playerAvatar, 956, 41, 22);
+        DrawPlayerName(g, 986, 40, 110, ink);
+
+        // Biểu tượng rời sảnh
+        Stroke(g, 1113, 31, 1123, 31, muted, 2);
+        Stroke(g, 1113, 31, 1113, 51, muted, 2);
+        Stroke(g, 1113, 51, 1123, 51, muted, 2);
+        Stroke(g, 1119, 41, 1134, 41, muted, 2);
+        Stroke(g, 1129, 36, 1134, 41, muted, 2);
+        Stroke(g, 1129, 46, 1134, 41, muted, 2);
+        AddLobbyButton(1100, 16, 46, 50, LeaveLobby);
+        g.Restore(state);
+    }
+
+    void DrawPlayers(Graphics g)
+    {
+        Box(g, 58, 205, 640, 504, 24, "DFEBE2");
+        Box(g, 58, 201, 640, 504, 24, white, line);
+        LabelAt(g, "Người chơi", 84, 249, 23, ink, true);
+        Box(g, 226, 234, 34, 30, 15, "E6F4EA");
+
+        Box(g, 430, 229, 239, 40, 12, "F1F5F2");
+        Box(g, readyOnly ? 547 : 434, 233, readyOnly ? 118 : 109, 32, 10, white, line);
+        LabelAt(g, "Tất cả", 488, 249, 15, readyOnly ? muted : green, true, true);
+        LabelAt(g, "Sẵn sàng", 606, 249, 15, readyOnly ? green : muted, true, true);
+        AddLobbyButton(430, 229, 113, 40, () => readyOnly = false);
+        AddLobbyButton(545, 229, 124, 40, () => readyOnly = true);
+        Stroke(g, 85, 290, 670, 290, line);
+
+        int count = 0;
+        for (int i = 0; i < players.Length; i++)
+        {
+            if (readyOnly && IsBusy(i)) continue;
+            DrawPlayerRow(g, i, 343 + count * 78);
+            count++;
+        }
+        LabelAt(g, count.ToString(), 243, 249, 16, green, true, true);
+    }
+
+    void DrawPlayerRow(Graphics g, int id, int y)
+    {
+        bool busy = IsBusy(id);
+        bool chosen = selectedPlayer == id;
+        if (chosen)
+            Box(g, 78, y - 35, 600, 70, 15, "EBF8EF", "55A98C");
+
+        Avatar(g, id, 122, y, 24);
+        LabelAt(g, players[id], 160, y, 18, ink, true);
+        Dot(g, 464, y, 4, busy ? "E2A348" : "1DA373");
+        LabelAt(g, busy ? "Đang chơi" : "Sẵn sàng", 475, y, 16, busy ? "93621C" : "177154");
+
+        if (chosen)
+        {
+            Dot(g, 642, y, 12, green);
+            Stroke(g, 637, y, 641, y + 4, white, 2);
+            Stroke(g, 641, y + 4, 648, y - 4, white, 2);
+        }
+        else if (!busy && !waiting)
+            DrawIcon(g, "\uE76C", 642, y, 15, muted);
+
+        if (!busy && !waiting)
+            AddLobbyButton(78, y - 35, 600, 70, () => selectedPlayer = id);
+    }
+
+    void DrawChallenge(Graphics g)
+    {
+        Box(g, 722, 205, 420, 504, 24, "DFEBE2");
+        Box(g, 722, 201, 420, 504, 24, white, line);
+        Box(g, 722, 201, 420, 236, 24, "114F43");
+        using var panel = new SolidBrush(Hex("114F43"));
+        g.FillRectangle(panel, 722, 400, 420, 37);
+
+        for (int x = 748; x < 1140; x += 37)
+            Stroke(g, x, 212, x, 436, "225B50");
+        for (int y = 229; y < 437; y += 37)
+            Stroke(g, 728, y, 1136, y, "225B50");
+
+        LabelAt(g, "Thách đấu", 932, 247, 24, white, true, true);
+        Dot(g, 830, 326, 45, "F8FAED");
+        Avatar(g, playerAvatar, 830, 326, 41);
+        Dot(g, 1034, 326, 45, "F8FAED");
+        Avatar(g, selectedPlayer, 1034, 326, 41);
+        LabelAt(g, "VS", 932, 325, 26, "FAD68C", true, true);
+        DrawPlayerName(g, 739, 397, 182, white, true);
+        LabelAt(g, players[selectedPlayer], 1034, 397, 17, white, true, true);
+    }
+
+    void SelectBoardSize(int size)
+    {
+        if (!waiting) boardSize = size;
+    }
+
+    void DrawInviteControls(Graphics g)
+    {
+        LabelAt(g, "Cỡ bàn cờ", 749, 473, 18, ink, true);
+        for (int i = 0; i < boardSizes.Length; i++)
+        {
+            int size = boardSizes[i];
+            int x = 752 + i * 92;
+            bool chosen = size == boardSize;
+
+            Box(g, x, 498, 83, 46, 12, chosen ? "E1F4E9" : white, chosen ? green : line);
+            LabelAt(g, $"{size} × {size}", x + 41, 521, 16, chosen ? green : muted, true, true);
+            if (!waiting)
+                AddLobbyButton(x, 498, 83, 46, () => SelectBoardSize(size));
+        }
+
+        Box(g, 752, 572, 359, 57, 15, green);
+        if (!waiting)
+            DrawIcon(g, "\uE724", 863, 601, 20, white);
+        LabelAt(g, waiting ? "Hủy lời mời" : "Gửi lời mời",
+            waiting ? 932 : 949, 600, 19, white, true, true);
+
+        // Chỉ đổi trạng thái giao diện, chưa gửi bản tin qua mạng.
+        AddLobbyButton(752, 572, 359, 57, () => waiting = !waiting);
+        string hint = waiting
+            ? $"Đang chờ {players[selectedPlayer]} phản hồi…"
+            : "Đối thủ sẽ thấy cỡ bàn trong lời mời.";
+        LabelAt(g, hint, 932, 663, 15, muted, false, true);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (!inLobby || Zoom <= 0) return;
+
+        lobbyButtons.Clear();
+        Graphics g = e.Graphics;
+        var state = g.Save();
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        DrawLobbyHeader(g);
+
+        g.TranslateTransform(LeftEdge, TopEdge);
+        g.ScaleTransform(Zoom, Zoom);
+        LabelAt(g, "Sảnh trực tuyến", 54, 143, 37, ink, true);
+        Box(g, 950, 119, 192, 48, 14, white, "C7DCD0");
+        DrawIcon(g, "\uE7B3", 982, 143, 20, green);
+        LabelAt(g, "Xem trận đấu", 1000, 142, 17, green, true);
+        AddLobbyButton(950, 119, 192, 48, ShowMatchList);
+
+        DrawPlayers(g);
+        DrawChallenge(g);
+        DrawInviteControls(g);
+        g.Restore(state);
+    }
+
+    void ShowMatchList()
+    {
+        MessageBox.Show(this, "Danh sách trận sẽ được kết nối ở bước tích hợp SCRUM-14.",
+            "Xem trận đấu");
+    }
+
 }
