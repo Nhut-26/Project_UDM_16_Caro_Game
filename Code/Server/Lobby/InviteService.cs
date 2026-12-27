@@ -23,7 +23,8 @@ public sealed record InviteRecord(
     int BoardSize,
     InviteStatus Status,
     DateTimeOffset CreatedAt,
-    DateTimeOffset ExpiresAt);
+    DateTimeOffset ExpiresAt,
+    DateTimeOffset UpdatedAt);
 
 public sealed record InviteActionResult(
     bool Success,
@@ -36,10 +37,12 @@ public sealed class InviteService
 {
     public static readonly IReadOnlySet<int> AllowedBoardSizes = new HashSet<int> { 13, 15, 19, 22 };
     public static readonly TimeSpan DefaultInviteTimeout = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan DefaultCompletedInviteRetention = TimeSpan.FromMinutes(5);
 
     private readonly LobbyService _lobbyService;
     private readonly ServerLogger _logger;
     private readonly TimeSpan _inviteTimeout;
+    private readonly TimeSpan _completedInviteRetention;
     private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, InviteRecord> _invites = new(StringComparer.Ordinal);
     private readonly Lock _inviteLock = new();
@@ -48,7 +51,8 @@ public sealed class InviteService
         LobbyService lobbyService,
         ServerLogger logger,
         TimeSpan? inviteTimeout = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        TimeSpan? completedInviteRetention = null)
     {
         ArgumentNullException.ThrowIfNull(lobbyService);
         ArgumentNullException.ThrowIfNull(logger);
@@ -59,11 +63,20 @@ public sealed class InviteService
             throw new ArgumentOutOfRangeException(nameof(inviteTimeout), resolvedTimeout, "Invite timeout must be greater than zero.");
         }
 
+        TimeSpan resolvedRetention = completedInviteRetention ?? DefaultCompletedInviteRetention;
+        if (resolvedRetention < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(completedInviteRetention), resolvedRetention, "Completed invite retention cannot be negative.");
+        }
+
         _lobbyService = lobbyService;
         _logger = logger;
         _inviteTimeout = resolvedTimeout;
+        _completedInviteRetention = resolvedRetention;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
+
+    public int TrackedInviteCount => _invites.Count;
 
     public async Task<InviteActionResult> SendInviteAsync(
         string senderSessionId,
@@ -141,7 +154,8 @@ public sealed class InviteService
                 boardSize,
                 InviteStatus.Pending,
                 now,
-                now.Add(_inviteTimeout));
+                now.Add(_inviteTimeout),
+                now);
 
             _invites[inviteId] = invite;
         }
@@ -214,7 +228,7 @@ public sealed class InviteService
 
             if (existing.Status == InviteStatus.Expired || now >= existing.ExpiresAt)
             {
-                InviteRecord expired = existing with { Status = InviteStatus.Expired };
+                InviteRecord expired = existing with { Status = InviteStatus.Expired, UpdatedAt = now };
                 _invites[inviteId] = expired;
                 return new InviteActionResult(false, "INVITE_EXPIRED", "Invite has expired.", expired);
             }
@@ -230,14 +244,14 @@ public sealed class InviteService
 
             if (!_lobbyService.TryGetOnlinePlayer(existing.SenderSessionId, out OnlinePlayerInfo? sender) || sender is null)
             {
-                InviteRecord cancelled = existing with { Status = InviteStatus.Cancelled };
+                InviteRecord cancelled = existing with { Status = InviteStatus.Cancelled, UpdatedAt = now };
                 _invites[inviteId] = cancelled;
                 return new InviteActionResult(false, "SENDER_OFFLINE", "Invite sender is no longer online.", cancelled);
             }
 
             if (!_lobbyService.TryGetOnlinePlayer(existing.TargetSessionId, out OnlinePlayerInfo? target) || target is null)
             {
-                InviteRecord cancelled = existing with { Status = InviteStatus.Cancelled };
+                InviteRecord cancelled = existing with { Status = InviteStatus.Cancelled, UpdatedAt = now };
                 _invites[inviteId] = cancelled;
                 return new InviteActionResult(false, "TARGET_OFFLINE", "Target player is no longer online.", cancelled);
             }
@@ -247,7 +261,7 @@ public sealed class InviteService
                 return new InviteActionResult(false, "PLAYER_IN_MATCH", "One of the players is already in a match.", existing);
             }
 
-            acceptedInvite = existing with { Status = InviteStatus.Accepted };
+            acceptedInvite = existing with { Status = InviteStatus.Accepted, UpdatedAt = now };
             _invites[inviteId] = acceptedInvite;
 
             string matchId = Guid.NewGuid().ToString("N")[..12];
@@ -281,7 +295,7 @@ public sealed class InviteService
 
                 if (involvesMatchedPlayer)
                 {
-                    InviteRecord cancelledOther = other with { Status = InviteStatus.Cancelled };
+                    InviteRecord cancelledOther = other with { Status = InviteStatus.Cancelled, UpdatedAt = now };
                     _invites[other.InviteId] = cancelledOther;
                     cancelledPeers.Add(cancelledOther);
                 }
@@ -347,7 +361,7 @@ public sealed class InviteService
 
             if (existing.Status == InviteStatus.Expired || now >= existing.ExpiresAt)
             {
-                InviteRecord expired = existing with { Status = InviteStatus.Expired };
+                InviteRecord expired = existing with { Status = InviteStatus.Expired, UpdatedAt = now };
                 _invites[inviteId] = expired;
                 return new InviteActionResult(false, "INVITE_EXPIRED", "Invite has expired.", expired);
             }
@@ -361,7 +375,7 @@ public sealed class InviteService
                     existing);
             }
 
-            rejectedInvite = existing with { Status = InviteStatus.Rejected };
+            rejectedInvite = existing with { Status = InviteStatus.Rejected, UpdatedAt = now };
             _invites[inviteId] = rejectedInvite;
         }
 
@@ -399,6 +413,9 @@ public sealed class InviteService
         List<InviteRecord> cancelledInvites = new();
         lock (_inviteLock)
         {
+            DateTimeOffset now = _timeProvider.GetUtcNow();
+            ExpireElapsedInvitesUnsafe(now);
+
             foreach (InviteRecord existing in _invites.Values.ToArray())
             {
                 if (existing.Status != InviteStatus.Pending)
@@ -409,7 +426,7 @@ public sealed class InviteService
                 if (string.Equals(existing.SenderSessionId, sessionId, StringComparison.Ordinal)
                     || string.Equals(existing.TargetSessionId, sessionId, StringComparison.Ordinal))
                 {
-                    InviteRecord cancelled = existing with { Status = InviteStatus.Cancelled };
+                    InviteRecord cancelled = existing with { Status = InviteStatus.Cancelled, UpdatedAt = now };
                     _invites[existing.InviteId] = cancelled;
                     cancelledInvites.Add(cancelled);
                 }
@@ -431,15 +448,37 @@ public sealed class InviteService
         }
     }
 
-    private void ExpireElapsedInvitesUnsafe(DateTimeOffset now)
+    public int CleanupInactiveInvites()
     {
+        lock (_inviteLock)
+        {
+            return ExpireElapsedInvitesUnsafe(_timeProvider.GetUtcNow());
+        }
+    }
+
+    private int ExpireElapsedInvitesUnsafe(DateTimeOffset now)
+    {
+        int removedCount = 0;
+
         foreach (InviteRecord existing in _invites.Values.ToArray())
         {
-            if (existing.Status == InviteStatus.Pending && now >= existing.ExpiresAt)
+            InviteRecord current = existing;
+            if (current.Status == InviteStatus.Pending && now >= current.ExpiresAt)
             {
-                _invites[existing.InviteId] = existing with { Status = InviteStatus.Expired };
+                current = current with { Status = InviteStatus.Expired, UpdatedAt = now };
+                _invites[current.InviteId] = current;
+            }
+
+            if (current.Status != InviteStatus.Pending && now - current.UpdatedAt >= _completedInviteRetention)
+            {
+                if (_invites.TryRemove(current.InviteId, out _))
+                {
+                    removedCount++;
+                }
             }
         }
+
+        return removedCount;
     }
 
     private async Task NotifyCancelledAsync(InviteRecord invite, string reason, CancellationToken cancellationToken)

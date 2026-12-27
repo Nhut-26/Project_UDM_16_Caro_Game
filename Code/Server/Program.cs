@@ -43,10 +43,30 @@ try
             options,
             logger,
             messageHandler.HandleAsync,
-            async (session, _) =>
+            async (session, reason) =>
             {
                 await inviteService.CancelInvitesForSessionAsync(session.SessionId).ConfigureAwait(false);
-                lobbyService.RemovePlayerBySession(session.SessionId);
+                IReadOnlyList<(ActiveMatchInfo Match, string RemainingSessionId, string DisconnectedNickname)> endedMatches =
+                    lobbyService.HandlePlayerDisconnected(session.SessionId);
+
+                foreach ((ActiveMatchInfo match, string remainingSessionId, string disconnectedNickname) in endedMatches)
+                {
+                    if (lobbyService.TryGetSession(remainingSessionId, out ClientSession? remainingSession)
+                        && remainingSession is not null
+                        && !remainingSession.IsClosed)
+                    {
+                        string notification = System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            type = "PLAYER_DISCONNECTED",
+                            matchId = match.MatchId,
+                            disconnectedSessionId = session.SessionId,
+                            disconnectedNickname,
+                            reason
+                        });
+
+                        await remainingSession.SendLineAsync(notification).ConfigureAwait(false);
+                    }
+                }
             });
 
         await server.StartAsync(shutdownCts.Token);

@@ -219,6 +219,55 @@ public sealed class LobbyService
         }
     }
 
+    public IReadOnlyList<(ActiveMatchInfo Match, string RemainingSessionId, string DisconnectedNickname)> HandlePlayerDisconnected(string sessionId)
+    {
+        List<(ActiveMatchInfo Match, string RemainingSessionId, string DisconnectedNickname)> affectedMatches = new();
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return affectedMatches;
+        }
+
+        lock (_lobbyLock)
+        {
+            _onlinePlayers.TryGetValue(sessionId, out OnlinePlayerEntry? disconnectedEntry);
+            string disconnectedNickname = disconnectedEntry?.Info.Nickname ?? sessionId;
+
+            foreach (ActiveMatchInfo match in _activeMatches.Values.ToArray())
+            {
+                bool isPlayerX = string.Equals(match.PlayerXSessionId, sessionId, StringComparison.Ordinal);
+                bool isPlayerO = string.Equals(match.PlayerOSessionId, sessionId, StringComparison.Ordinal);
+                if (!isPlayerX && !isPlayerO)
+                {
+                    continue;
+                }
+
+                if (_activeMatches.TryRemove(match.MatchId, out _))
+                {
+                    string remainingSessionId = isPlayerX ? match.PlayerOSessionId : match.PlayerXSessionId;
+                    if (_onlinePlayers.TryGetValue(remainingSessionId, out OnlinePlayerEntry? remainingEntry))
+                    {
+                        _onlinePlayers[remainingSessionId] = remainingEntry with
+                        {
+                            Info = remainingEntry.Info with { Status = PlayerStatus.Online }
+                        };
+                    }
+
+                    ActiveMatchInfo endedMatch = match with { Status = "EndedByDisconnect" };
+                    affectedMatches.Add((endedMatch, remainingSessionId, disconnectedNickname));
+                    _logger.LogServerInfo(
+                        $"Active match ended by disconnect: match={match.MatchId} disconnected={disconnectedNickname}({sessionId}) restored={remainingSessionId}");
+                }
+            }
+
+            if (_onlinePlayers.TryRemove(sessionId, out OnlinePlayerEntry? removed))
+            {
+                _logger.LogServerInfo($"Lobby left: session={sessionId} nickname={removed.Info.Nickname} online={_onlinePlayers.Count}");
+            }
+        }
+
+        return affectedMatches;
+    }
+
     private static bool ContainsControlCharacters(string value)
     {
         foreach (char character in value)
