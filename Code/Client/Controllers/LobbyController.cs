@@ -39,9 +39,22 @@ namespace CaroClient.Controllers
         // Kết nối đến Server
         public async Task<bool> ConnectToServerAsync(ClientConfig config)
         {
-            return await networkClient.ConnectAsync(
+            // Đăng ký lại nhận thông báo khi kết nối lại
+            // -= trước để tránh đăng ký trùng nhiều lần
+            networkClient.MessageReceived -= OnMessageReceived;
+            networkClient.MessageReceived += OnMessageReceived;
+
+            bool connected = await networkClient.ConnectAsync(
                 config,
                 cancellationTokenSource.Token);
+
+            // Nếu kết nối thất bại thì hủy đăng ký
+            if (!connected)
+            {
+                networkClient.MessageReceived -= OnMessageReceived;
+            }
+
+            return connected;
         }
 
         // Tạo và gửi yêu cầu theo cấu trúc MessageEnvelope của SCRUM-4
