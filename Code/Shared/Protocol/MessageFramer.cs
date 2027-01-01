@@ -1,4 +1,4 @@
-
+﻿
 using System.Buffers.Binary;
 using System.Text.Json;
 
@@ -11,7 +11,8 @@ public static class MessageFramer
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true
     };
 
     public static byte[] EncodeFrame(MessageEnvelope envelope)
@@ -60,6 +61,83 @@ public static class MessageFramer
         return (int)bodyLength;
     }
 
+    public static async Task<MessageEnvelope?> ReadFrameAsync(Stream stream, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+
+        // Đọc header 4 byte.
+        byte[] header = new byte[HeaderSize];
+        int headerBytesRead = 0;
+
+        while (headerBytesRead < HeaderSize)
+        {
+            int bytesRead = await stream.ReadAsync(
+                header.AsMemory(headerBytesRead),
+                cancellationToken);
+
+            if (bytesRead == 0)
+            {
+                if (headerBytesRead == 0)
+                {
+                    return null;
+                }
+
+                throw new EndOfStreamException(
+                    "Connection closed while reading frame header.");
+            }
+
+            headerBytesRead += bytesRead;
+        }
+
+        // Xác định độ dài body.
+        int bodyLength = DecodeHeader(header);
+
+        // Đọc đủ body.
+        byte[] body = new byte[bodyLength];
+        int bodyBytesRead = 0;
+
+        while (bodyBytesRead < bodyLength)
+        {
+            int bytesRead = await stream.ReadAsync(
+                body.AsMemory(bodyBytesRead),
+                cancellationToken);
+
+            if (bytesRead == 0)
+            {
+                throw new EndOfStreamException(
+                    "Connection closed while reading frame body.");
+            }
+
+            bodyBytesRead += bytesRead;
+        }
+
+        // Deserialize JSON thành MessageEnvelope.
+        MessageEnvelope? envelope =
+            JsonSerializer.Deserialize<MessageEnvelope>(body, JsonOptions);
+
+        if (envelope is null)
+        {
+            throw new InvalidDataException("Invalid message envelope.");
+        }
+
+        ValidateEnvelope(envelope);
+
+        return envelope;
+    }
+
+    public static async Task WriteFrameAsync(
+    Stream stream,
+    MessageEnvelope envelope,
+    CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+
+        byte[] frame = EncodeFrame(envelope);
+
+        await stream.WriteAsync(
+            frame.AsMemory(),
+            cancellationToken);
+    }
 
     public static void ValidateEnvelope(MessageEnvelope envelope)
     {
