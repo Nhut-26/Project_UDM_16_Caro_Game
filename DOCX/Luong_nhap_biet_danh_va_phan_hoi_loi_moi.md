@@ -1,114 +1,114 @@
-# LUỒNG NHẬP BIỆT DANH, CHỌN CỠ BÀN VÀ PHẢN HỒI LỜI MỜI (SCRUM-09)
+# Sảnh trực tuyến và phản hồi lời mời (SCRUM-09)
 
-Dự án **UDM_16 — Game Caro trực tuyến**
+**UDM_16 — Game Caro trực tuyến** · Tuần 2 · Client WinForms · Phan Bảo Ngọc
 
-**Tuần 2 · Client WinForms · Bảo Ngọc**  
-Phiên bản kiểm thử [728fe79](https://github.com/Nhut-26/Project_UDM_16_Caro_Game/commit/728fe79) trên nhánh `feature/SCRUM-09-sanh-online-va-loi-moi`.
+Phiên bản kiểm thử [1874d35](https://github.com/Nhut-26/Project_UDM_16_Caro_Game/commit/1874d35) · Nhánh `feature/SCRUM-09-sanh-online-va-loi-moi`
 
-> **Phạm vi kiểm thử** — Hai cửa sổ WinForms đã kết nối đồng thời tới Server qua TCP. Danh sách người chơi, lời mời và phản hồi vẫn dùng dữ liệu mẫu trên từng Client. Việc hai người chơi thấy biệt danh của nhau và trao đổi lời mời qua Server còn chờ kiểm thử tích hợp.
+Hai người chơi vào sảnh bằng biệt danh, thấy nhau trong danh sách trực tuyến và trao đổi lời mời qua TCP. Lần chạy này kiểm tra cả bốn cỡ bàn. Mỗi cỡ bàn được dùng cho một tình huống riêng.
 
----
+| Cỡ bàn | Thao tác | Kết quả quan sát |
+|---|---|---|
+| 19 × 19 | Minh từ chối | Ngọc nhận phản hồi và có thể mời lại. |
+| 13 × 13 | Minh không trả lời | Cả hai thấy thông báo hết hạn. |
+| 22 × 22 | Dừng Server khi Minh đang xem lời mời | Hộp thoại đóng, cả hai về màn nhập tên. |
+| 15 × 15 | Khởi động lại Server, vào lại sảnh và chấp nhận | Server ghi nhận trận, cả hai Client cập nhật trạng thái. |
 
 ## 1. Luồng thao tác
 
-![Luồng nhập biệt danh, kết nối TCP và xử lý lời mời mẫu](SCRUM-09/00-Luong-thao-tac.svg)
+![Từ nhập tên đến quyết định của người nhận và cách trở lại sảnh khi mất kết nối](SCRUM-09/00-Luong-thao-tac.svg)
 
-[LobbyView.cs](../Code/Client/Views/LobbyView.cs) quản lý màn nhập tên, kết nối và sảnh. [InviteDialog.cs](../Code/Client/Views/InviteDialog.cs) hiển thị người mời, cỡ bàn và trả lựa chọn về sảnh.
+[LobbyView.cs](../Code/Client/Views/LobbyView.cs) quản lý trạng thái sảnh. [LobbyController.cs](../Code/Client/Controllers/LobbyController.cs) gửi yêu cầu qua [NetworkClient.cs](../Code/Client/Networking/NetworkClient.cs). Client xử lý phản hồi theo `requestId` và nhận thông báo từ Server qua sự kiện. [InviteDialog.cs](../Code/Client/Views/InviteDialog.cs) hiển thị tên người mời và cỡ bàn trước khi người nhận quyết định.
 
-## 2. Nhập biệt danh và kết nối
+## 2. Nhập biệt danh và vào sảnh
 
-### 2.1. Chọn ảnh đại diện và nhập tên
+Người chơi chọn ảnh đại diện, nhập biệt danh tối đa 24 ký tự rồi bấm **Vào sảnh** hoặc nhấn **Enter**. Client bỏ khoảng trắng ở hai đầu. Nếu tên còn lại rỗng, Client nhắc nhập lại trước khi mở kết nối.
 
-Người chơi chọn một trong sáu ảnh đại diện, nhập biệt danh tối đa 24 ký tự rồi bấm **Vào sảnh** hoặc nhấn **Enter**. Trong lần chạy này, người chơi dùng biệt danh **Ngọc**.
+| 01 · Nhập tên Ngọc | 02 · Chỉ nhập khoảng trắng |
+|---|---|
+| ![Nhập biệt danh Ngọc](../Extra/SCRUM-09/01-Nhap-ten.png) | ![Client đánh dấu ô nhập và yêu cầu nhập tên](../Extra/SCRUM-09/02-Ten-trong.png) |
 
-![Hình 1. Màn nhập biệt danh Ngọc và chọn ảnh đại diện](SCRUM-09/01-Nhap-ten.png)
+Khi Server chưa chạy, Client báo lỗi kết nối và cho thử lại. Sau khi Server khởi động, Ngọc vào sảnh thành công. Client thứ hai dùng cùng biệt danh nên Server từ chối. Người chơi đổi tên thành **Minh** rồi vào lại.
 
-### 2.2. Để trống biệt danh
+| 03 · Server chưa chạy | 04 · Biệt danh đã có người dùng |
+|---|---|
+| ![Lỗi kết nối tại Client Ngọc](../Extra/SCRUM-09/03-Loi-ket-noi.png) | ![Client thứ hai bị từ chối vì trùng tên Ngọc](../Extra/SCRUM-09/04-Trung-biet-danh.png) |
 
-`SubmitNicknameAsync()` bỏ khoảng trắng ở hai đầu. Nếu tên còn lại rỗng, Client giữ người chơi ở màn nhập tên, đánh dấu ô nhập và nhắc nhập lại trước khi mở kết nối.
+## 3. Danh sách trực tuyến
 
-![Hình 2. Viền đỏ và lời nhắc khi tên trống](SCRUM-09/02-Ten-trong.png)
+Sau khi nhận `JOIN_LOBBY_RESPONSE`, Client lưu mã phiên của mình. Sảnh lấy danh sách qua `ListOnlineAsync()` khi vừa mở và làm mới mỗi 2 giây. Mỗi cửa sổ ẩn chính người đang sử dụng, nên khi có hai người kết nối thì mỗi bên thấy **một đối thủ**.
 
-### 2.3. Server chưa chạy
+| 05 · Ngọc thấy Minh | 06 · Minh thấy Ngọc |
+|---|---|
+| ![Sảnh của Ngọc có Minh trong danh sách](../Extra/SCRUM-09/05-Sanh-Ngoc.png) | ![Sảnh của Minh có Ngọc trong danh sách](../Extra/SCRUM-09/06-Sanh-Minh.png) |
 
-Khi nhập tên hợp lệ, Client đọc địa chỉ và cổng trong [App.config](../Code/Client/App.config). Trong lúc chờ, ô nhập và nút vào sảnh tạm khóa. Nếu kết nối thất bại, người chơi có thể thử lại với tên đã nhập.
+Bộ lọc **Sẵn sàng** chỉ giữ người có trạng thái `Online`. Client lưu đối thủ theo mã phiên để tránh chọn nhầm khi danh sách đổi thứ tự. Ảnh đại diện của đối thủ được chọn cục bộ theo mã phiên nên có thể khác ảnh người đó chọn trên máy mình.
 
-![Hình 3. Client báo không kết nối được khi Server chưa chạy](SCRUM-09/03-Loi-ket-noi.png)
+## 4. Gửi và phản hồi lời mời
 
-### 2.4. Kết nối thành công
+### 4.1. Minh từ chối bàn 19 × 19
 
-Khi Server lắng nghe tại `127.0.0.1:5000`, Ngọc bấm **Vào sảnh** lần nữa. Client mở sảnh và hiển thị tên ở góc trên bên phải. Nhãn **Dữ liệu mẫu** dành cho danh sách người chơi. Năm tên trên giao diện được khai báo sẵn trong Client.
+Ngọc chọn Minh và bấm **Gửi lời mời**. Client gửi `targetSessionId` và `boardSize`. Khi đang chờ, Ngọc không thể đổi đối thủ hoặc cỡ bàn. Minh nhận `INVITE_RECEIVED` và xem thông tin trước khi quyết định.
 
-![Hình 4. Sảnh sau khi kết nối TCP thành công](SCRUM-09/04-Sanh.png)
+| 07 · Ngọc đang chờ phản hồi | 08 · Minh nhận lời mời từ Ngọc |
+|---|---|
+| ![Ngọc đã gửi lời mời bàn 19 × 19](../Extra/SCRUM-09/07-Cho-phan-hoi.png) | ![Minh thấy tên Ngọc và cỡ bàn 19 × 19](../Extra/SCRUM-09/08-Nhan-loi-moi.png) |
 
-## 3. Chọn đối thủ và cỡ bàn
+Minh chọn **Từ chối**. Server gửi `INVITE_REJECTED` cho Ngọc. Ở ảnh 09, nút **Gửi lời mời** đã hoạt động trở lại.
 
-### 3.1. Lọc người chơi sẵn sàng
+### 4.2. Lời mời bàn 13 × 13 hết hạn
 
-Chọn **Sẵn sàng** để thu danh sách mẫu từ năm người xuống ba người. Chọn **Thịnh** rồi chọn cỡ bàn. Trong lần kiểm tra, cả bốn lựa chọn **13 × 13**, **15 × 15**, **19 × 19** và **22 × 22** đều cập nhật đúng giá trị. Hình dưới ghi lại lựa chọn cuối cùng.
+Ngọc mời lại và Minh để nguyên hộp thoại. Client đối chiếu thời điểm hiện tại với `expiresAt` do Server trả về. Khi hết hạn, hộp thoại tự đóng. Hai bên cùng thấy **Lời mời đã hết hạn**. Do Client kiểm tra theo chu kỳ làm mới danh sách, thông báo có thể xuất hiện sau mốc hết hạn.
 
-![Hình 5. Chọn Thịnh và bàn 19 × 19](SCRUM-09/05-Chon-ban.png)
+| 09 · Ngọc nhận kết quả từ chối | 10 · Lời mời tiếp theo hết hạn |
+|---|---|
+| ![Đối thủ đã từ chối](../Extra/SCRUM-09/09-Tu-choi.png) | ![Bàn 13 × 13 hết thời gian chờ](../Extra/SCRUM-09/10-Het-han.png) |
 
-### 3.2. Gửi và hủy lời mời mẫu
+### 4.3. Mất kết nối khi đang nhận lời mời bàn 22 × 22
 
-Khi bấm **Gửi lời mời**, nút chuyển thành **Hủy lời mời**. Trong lúc chờ, người chơi không thể đổi đối thủ hoặc cỡ bàn. Bấm **Hủy lời mời** để chọn lại. Thao tác này chỉ thay đổi trạng thái trên cửa sổ hiện tại.
+Dừng đột ngột tiến trình Server khi Minh đang xem lời mời. Hộp thoại và lớp nền tối đóng lại. Hai Client trở về màn nhập biệt danh và báo mất kết nối.
 
-![Hình 6. Trạng thái chờ Thịnh phản hồi và nút hủy](SCRUM-09/06-Cho-phan-hoi.png)
+| 11 · Hộp thoại trước khi ngắt | 12 · Client Minh sau khi ngắt |
+|---|---|
+| ![Minh đang xem lời mời bàn 22 × 22](../Extra/SCRUM-09/11-Truoc-khi-ngat.png) | ![Mất kết nối và có thể bấm Vào sảnh để thử lại](../Extra/SCRUM-09/12-Mat-ket-noi.png) |
 
-## 4. Nhận và phản hồi lời mời mẫu
+### 4.4. Vào lại sảnh và chấp nhận bàn 15 × 15
 
-Để kiểm tra độc lập phía người nhận, hủy lời mời trước đó rồi chọn **Minh, bàn 15 × 15**. Trong bản Debug, nhấn **F2** để mô phỏng Thịnh mời chơi bàn **19 × 19**. Người nhận có thể xem tên và cỡ bàn trước khi quyết định.
+Khởi động lại Server, giữ nguyên hai tiến trình Client. Ngọc và Minh bấm **Vào sảnh** để tạo phiên mới. Ngọc gửi lời mời bàn 15 × 15. Minh nhận được hộp thoại và chọn **Chấp nhận**.
 
-![Hình 7. Hộp thoại hiển thị Thịnh và cỡ bàn trước khi xác nhận](SCRUM-09/07-Loi-moi.png)
+![13 · Minh nhận được lời mời mới sau khi vào lại sảnh](../Extra/SCRUM-09/13-Ket-noi-lai.png)
 
-### 4.1. Từ chối
+Server gửi `ACCEPT_INVITE_RESPONSE` cho Minh và `INVITE_ACCEPTED` cho Ngọc. Nhật ký ghi nhận trận `366c313585c3` với bàn 15 × 15.
 
-Chọn **Từ chối**. Hộp thoại đóng và sảnh vẫn giữ **Minh, bàn 15 × 15**.
+| 14 · Ngọc nhận phản hồi | 15 · Minh chấp nhận |
+|---|---|
+| ![Ngọc thấy Đối thủ đã đồng ý](../Extra/SCRUM-09/14-Ngoc-nhan-phan-hoi.png) | ![Minh thấy Đã nhận lời mời](../Extra/SCRUM-09/15-Minh-chap-nhan.png) |
 
-![Hình 8. Lựa chọn ban đầu được giữ sau khi từ chối](SCRUM-09/08-Tu-choi.png)
+**Giới hạn của lần kiểm thử.** Trạng thái **Đã vào trận** xác nhận kết quả lời mời ở sảnh. Việc mở bàn chơi, đồng bộ nước đi và khôi phục ván đang chơi sau mất mạng nằm ngoài lần kiểm thử này. Người gửi chưa có thao tác chủ động hủy lời mời.
 
-### 4.2. Chấp nhận
+## 5. Môi trường và cách kiểm tra lại
 
-Nhấn **F2** lần nữa rồi chọn **Chấp nhận**. Sau khi đóng thông báo, khung thách đấu chuyển sang **Thịnh, bàn 19 × 19**. Hàm `AcceptSampleInvite()` cập nhật lựa chọn tại máy. Bước này chưa tạo trận trên Server.
+- Windows build 26300, AMD Ryzen 7 H 255, .NET SDK 11.0.101, cấu hình Debug.
+- Một Server và hai Client WinForms chạy trên cùng máy qua TCP. Công cụ kiểm thử gọi các hàm giao diện trên bản sao mã nguồn và xuất ảnh từ cửa sổ WinForms. Hai Client dùng tiến trình riêng, giữ nguyên PID `27332` và `27184` qua lần khởi động lại Server.
+- Lần chụp dùng cổng thử nghiệm `49383`, thời hạn lời mời 5 giây và thời gian chờ phiên 120 giây. Cấu hình mặc định của repo là `127.0.0.1:5000` với thời hạn lời mời 30 giây.
+- [Trích nhật ký TCP và kết quả phản hồi](../Extra/SCRUM-09/16-Nhat-ky-kiem-thu.txt). Hai phiên ban đầu được thay bằng hai mã phiên mới sau khi Server khởi động lại.
 
-![Hình 9. Sảnh cập nhật người chơi và cỡ bàn sau khi chấp nhận](SCRUM-09/09-Chap-nhan.png)
+### Chạy thủ công với cổng mặc định của repo
 
-## 5. Rời sảnh và mất kết nối
+1. Mở PowerShell tại thư mục gốc. Khi Server đang tắt, build Client và mở hai cửa sổ.
 
-Khi người chơi chủ động nhấn **Esc** ở sảnh, Client ngắt phiên và quay về màn nhập tên. Khi dừng Server trong lúc Ngọc còn ở sảnh, Client nhận sự kiện `ConnectionLost`, quay về màn nhập tên và báo mất kết nối. Biệt danh vẫn được giữ để thử lại.
-
-![Hình 10. Thông báo mất kết nối khi Server dừng](SCRUM-09/10-Mat-ket-noi.png)
-
----
-
-## 6. Minh chứng kết nối TCP và cách kiểm tra lại
-
-### 6.1. Nhật ký hai kết nối đồng thời
-
-Bản chạy thử sử dụng .NET 11 trên Windows. Công cụ kiểm thử mở hai cửa sổ Client trong cùng tiến trình, mỗi cửa sổ có một kết nối riêng đến tiến trình Server. Ảnh được xuất từ các cửa sổ WinForms trong lần chạy thử. Trích nhật ký Server bên dưới.
-
-```text
-[2026-12-27T17:18:41.573+07:00] [INFO] [SERVER] Listening on 127.0.0.1:5000 (timeout=120s, maxBytes=8192)
-[2026-12-27T17:18:42.404+07:00] [INFO] [CONNECT] session=a629fa843d21 endpoint=127.0.0.1:65189 active=1
-[2026-12-27T17:18:42.533+07:00] [INFO] [CONNECT] session=0e85b99415f2 endpoint=127.0.0.1:65190 active=2
-[2026-12-27T17:18:42.598+07:00] [INFO] [DISCONNECT] session=0e85b99415f2 endpoint=127.0.0.1:65190 reason="Remote client disconnected" active=1
+```powershell
+dotnet build .\Code\Client\client.csproj
+$client = ".\Code\Client\bin\Debug\net11.0-windows\client.exe"
+Start-Process $client
+Start-Process $client
 ```
 
-Hai mã phiên và hai cổng nguồn khác nhau cho thấy Server nhận hai kết nối. Khi cửa sổ thứ hai rời sảnh, số phiên giảm từ `active=2` về `active=1`. Log này xác nhận số phiên TCP. Server chưa nhận biệt danh từ hai cửa sổ.
+2. Thử để trống tên, sau đó nhập **Ngọc** và thử kết nối. Mở PowerShell thứ hai tại cùng thư mục và chạy Server với thời hạn lời mời ngắn.
 
-### 6.2. Chạy lại trong Visual Studio
+```powershell
+dotnet run --project .\Code\Server\Server.csproj -- --invite-timeout 5
+```
 
-1. Mở PowerShell tại thư mục gốc của dự án. Chạy `dotnet run --project Code/Client/client.csproj` khi Server đang tắt để thử tên trống và lỗi kết nối.
-2. Mở PowerShell thứ hai tại cùng thư mục, chạy `dotnet run --project Code/Server/Server.csproj` và chờ dòng `Listening`.
-3. Quay lại Client, nhập **Ngọc** rồi bấm **Vào sảnh**. Mở thêm một Client bằng `dotnet run --no-build --project Code/Client/client.csproj` trong PowerShell thứ ba. Nhập **Minh** rồi vào sảnh.
-4. Kiểm tra `active=2` ở Server. Cho Minh rời sảnh bằng **Esc** và kiểm tra `active=1`.
-5. Trên Client Ngọc, thử các bước ở mục 3 và 4. Dùng cấu hình **Debug** để bật phím **F2**.
-6. Nhấn **Ctrl + C** tại cửa sổ Server. Kiểm tra thông báo mất kết nối trên Client. Server mặc định đóng phiên sau 120 giây nếu không nhận dữ liệu.
-
-### 6.3. Tiêu chí còn chờ tích hợp
-
-- [ ] Hai Client gửi biệt danh và thấy tên nhau trong danh sách do Server trả về.
-- [ ] Ngọc chọn cỡ bàn và gửi lời mời. Minh nhận đúng tên người mời và cỡ bàn mà không dùng F2.
-- [ ] Thử hai lượt riêng để cả hai Client cùng nhận kết quả chấp nhận và từ chối.
-- [ ] Kiểm tra thông báo khi biệt danh bị trùng, đối thủ rời sảnh hoặc lời mời hết hạn.
-
+3. Chờ dòng `Listening`. Cho Ngọc vào sảnh. Ở cửa sổ còn lại, thử tên **Ngọc** rồi đổi thành **Minh**. Kiểm tra mỗi bên thấy đối thủ.
+4. Lần lượt thử các cỡ bàn theo bảng đầu tài liệu. Với bàn 22 × 22, dừng Server khi hộp thoại còn mở. Chạy lại lệnh ở bước 2, giữ hai cửa sổ Client và thử bàn 15 × 15.
+5. Đối chiếu kết quả trên hai màn hình với nhật ký Server. Nếu đổi cổng, cập nhật cả [App.config](../Code/Client/App.config) và [appsettings.json](../Code/Server/appsettings.json) trước khi build lại.
