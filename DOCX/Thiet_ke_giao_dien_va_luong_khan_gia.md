@@ -96,6 +96,8 @@ flowchart TD
     I --> J["Trận vẫn tiếp tục bình thường"]
 ```
 
+[Mở sơ đồ 1 dạng PNG](../Extra/SCRUM-07/so_do_thao_tac.png)
+
 Khi vào giữa ván, khán giả được đồng bộ **bàn cờ, lượt hiện tại và đồng hồ** ngay từ trạng thái đầu tiên (Tuần 1: lấy từ dữ liệu mẫu).
 
 ### 3.2. Sơ đồ trạng thái xem (`WatchState`)
@@ -109,6 +111,8 @@ stateDiagram-v2
     Watching --> Left : Bấm Rời phòng
     Left --> [*]
 ```
+
+[Mở sơ đồ 2 dạng PNG](../Extra/SCRUM-07/so_do_trang_thai_xem.png)
 
 | Trạng thái | Màu hiển thị | Thông điệp | Khi nào xảy ra |
 | --- | --- | --- | --- |
@@ -127,6 +131,8 @@ flowchart LR
     S --> R["Phòng trận: bàn cờ và đồng hồ"]
     S --> L["Danh sách trận đang diễn ra"]
 ```
+
+[Mở sơ đồ 3 dạng PNG](../Extra/SCRUM-07/so_do_vai_tro_quyen.png)
 
 | Hành động | Người chơi | Khán giả | Ghi chú |
 | --- | --- | --- | --- |

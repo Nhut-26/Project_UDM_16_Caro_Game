@@ -15,7 +15,7 @@ Hai người chơi vào sảnh bằng biệt danh, thấy nhau trong danh sách 
 
 ## 1. Luồng thao tác
 
-![Từ nhập tên đến quyết định của người nhận và cách trở lại sảnh khi mất kết nối](SCRUM-09/00-Luong-thao-tac.svg)
+![Từ nhập tên đến quyết định của người nhận và cách trở lại sảnh khi mất kết nối](../Extra/SCRUM-09/00-Luong-thao-tac.svg)
 
 [LobbyView.cs](../Code/Client/Views/LobbyView.cs) quản lý trạng thái sảnh. [LobbyController.cs](../Code/Client/Controllers/LobbyController.cs) gửi yêu cầu qua [NetworkClient.cs](../Code/Client/Networking/NetworkClient.cs). Client xử lý phản hồi theo `requestId` và nhận thông báo từ Server qua sự kiện. [InviteDialog.cs](../Code/Client/Views/InviteDialog.cs) hiển thị tên người mời và cỡ bàn trước khi người nhận quyết định.
 
