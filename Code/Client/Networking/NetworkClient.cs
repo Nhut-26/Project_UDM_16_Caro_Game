@@ -5,7 +5,6 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Net.Sockets;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -33,13 +32,6 @@ namespace CaroClient.Networking
 
         // Thời gian chờ phản hồi
         private int requestTimeout = 5000;
-
-        // Cấu hình JSON giống MessageFramer
-        private static readonly JsonSerializerOptions JsonOptions = new()
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            PropertyNameCaseInsensitive = true
-        };
 
         // Sự kiện khi nhận được thông điệp từ Server
         public event Action<MessageEnvelope>? MessageReceived;
@@ -175,8 +167,6 @@ namespace CaroClient.Networking
                         timeoutCts.Token);
 
                 // Đóng gói MessageEnvelope thành frame
-                byte[] frame = MessageFramer.EncodeFrame(request);
-
                 await sendLock.WaitAsync(linkedCts.Token);
 
                 try
@@ -185,9 +175,9 @@ namespace CaroClient.Networking
                         throw new IOException(
                             "Kết nối Server đã bị mất!");
 
-                    // Gửi toàn bộ frame qua TCP
-                    await stream.WriteAsync(
-                        frame.AsMemory(),
+                    await MessageFramer.WriteFrameAsync(
+                        stream,
+                        request,
                         linkedCts.Token);
                 }
                 finally
@@ -213,16 +203,6 @@ namespace CaroClient.Networking
             }
         }
 
-        // Đọc chính xác số byte cần thiết từ NetworkStream
-        private async Task ReadExactlyAsync(
-            NetworkStream networkStream,
-            Memory<byte> buffer,
-            CancellationToken cancellationToken)
-        {
-            await networkStream.ReadExactlyAsync(
-                buffer,
-                cancellationToken);
-        }
 
         // Liên tục nhận frame từ Server
         private async Task ReceiveLoopAsync(
@@ -235,39 +215,17 @@ namespace CaroClient.Networking
                     if (stream == null)
                         break;
 
-                    // Bước 1: Đọc header 4 byte
-                    byte[] header = new byte[MessageFramer.HeaderSize];
-
-                    await ReadExactlyAsync(
-                        stream,
-                        header.AsMemory(),
-                        cancellationToken);
-
-                    // Bước 2: Giải mã độ dài body Big-Endian
-                    int bodyLength = MessageFramer.DecodeHeader(header);
-
-                    // Bước 3: Đọc đúng số byte body
-                    byte[] body = new byte[bodyLength];
-
-                    await ReadExactlyAsync(
-                        stream,
-                        body.AsMemory(),
-                        cancellationToken);
-
-                    // Bước 4: Chuyển JSON thành MessageEnvelope
+                    // Đọc hoàn chỉnh một frame từ Server.
                     MessageEnvelope? message =
-                        JsonSerializer.Deserialize<MessageEnvelope>(
-                            body,
-                            JsonOptions);
+                        await MessageFramer.ReadFrameAsync(
+                            stream,
+                            cancellationToken);
 
+                    // Server đã đóng kết nối.
                     if (message == null)
-                        throw new InvalidDataException(
-                            ProtocolErrorCodes.InvalidEnvelope);
+                        break;
 
-                    // Bước 5: Kiểm tra envelope theo SCRUM-4
-                    MessageFramer.ValidateEnvelope(message);
-
-                    // Bước 6: Ghép phản hồi với request đang chờ
+                    // Ghép phản hồi với request đang chờ.
                     if (!string.IsNullOrWhiteSpace(message.RequestId) &&
                         pendingRequests.TryGetValue(
                             message.RequestId,
@@ -276,7 +234,7 @@ namespace CaroClient.Networking
                         completion.TrySetResult(message);
                     }
 
-                    // Bước 7: Thông báo thông điệp cho giao diện
+                    // Thông báo thông điệp cho giao diện.
                     DispatchToUi(() =>
                     {
                         MessageReceived?.Invoke(message);
