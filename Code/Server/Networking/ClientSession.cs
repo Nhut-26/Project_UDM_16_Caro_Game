@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Net.Sockets;
 using System.Text;
 using Server.Configuration;
@@ -60,9 +61,7 @@ public sealed class ClientSession : IAsyncDisposable
         }
 
         string disconnectReason = "Remote client disconnected";
-        byte[] readBuffer = new byte[Math.Min(4096, _options.MaxMessageBytes)];
-        byte[] frameBuffer = new byte[_options.MaxMessageBytes];
-        int frameLength = 0;
+        byte[] headerBuffer = new byte[4];
 
         try
         {
@@ -71,52 +70,36 @@ public sealed class ClientSession : IAsyncDisposable
 
             while (!linkedSessionCts.Token.IsCancellationRequested && !IsClosed)
             {
-                int bytesRead = await ReadWithIdleTimeoutAsync(readBuffer, linkedSessionCts.Token).ConfigureAwait(false);
-                if (bytesRead == 0)
+                bool hasHeader = await ReadHeaderWithIdleTimeoutAsync(headerBuffer, linkedSessionCts.Token).ConfigureAwait(false);
+                if (!hasHeader)
                 {
                     disconnectReason = "Remote client disconnected";
                     break;
                 }
 
+                uint bodyLength = BinaryPrimitives.ReadUInt32BigEndian(headerBuffer);
+                if (bodyLength == 0 || bodyLength > _options.MaxMessageBytes)
+                {
+                    _logger.LogError(
+                        "PROTOCOL",
+                        $"Incoming frame length {bodyLength} is invalid (allowed: 1..{_options.MaxMessageBytes}).",
+                        SessionId);
+                    disconnectReason = "Incoming frame length is invalid";
+                    await CloseSessionAsync(disconnectReason).ConfigureAwait(false);
+                    return;
+                }
+
+                byte[] bodyBuffer = new byte[bodyLength];
+                await ReadExactWithIdleTimeoutAsync(bodyBuffer, (int)bodyLength, linkedSessionCts.Token).ConfigureAwait(false);
                 LastActivityAt = DateTimeOffset.UtcNow;
 
-                for (int index = 0; index < bytesRead; index++)
-                {
-                    byte currentByte = readBuffer[index];
-                    if (currentByte == (byte)'\n')
-                    {
-                        int effectiveLength = frameLength;
-                        if (effectiveLength > 0 && frameBuffer[effectiveLength - 1] == (byte)'\r')
-                        {
-                            effectiveLength--;
-                        }
-
-                        string frameText = Encoding.UTF8.GetString(frameBuffer, 0, effectiveLength);
-                        frameLength = 0;
-
-                        await DispatchFrameAsync(frameText, linkedSessionCts.Token).ConfigureAwait(false);
-                        if (IsClosed)
-                        {
-                            break;
-                        }
-
-                        continue;
-                    }
-
-                    if (frameLength >= _options.MaxMessageBytes)
-                    {
-                        _logger.LogError(
-                            "PROTOCOL",
-                            $"Incoming message exceeded MaxMessageBytes ({_options.MaxMessageBytes}).",
-                            SessionId);
-                        disconnectReason = "Incoming message exceeded maximum allowed length";
-                        await CloseSessionAsync(disconnectReason).ConfigureAwait(false);
-                        return;
-                    }
-
-                    frameBuffer[frameLength++] = currentByte;
-                }
+                string frameText = Encoding.UTF8.GetString(bodyBuffer);
+                await DispatchFrameAsync(frameText, linkedSessionCts.Token).ConfigureAwait(false);
             }
+        }
+        catch (EndOfStreamException)
+        {
+            disconnectReason = "Remote client disconnected mid-frame";
         }
         catch (TimeoutException timeoutException)
         {
@@ -162,7 +145,7 @@ public sealed class ClientSession : IAsyncDisposable
         }
     }
 
-    public async Task SendLineAsync(string message, CancellationToken cancellationToken = default)
+    public async Task SendFrameAsync(string message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
 
@@ -171,7 +154,16 @@ public sealed class ClientSession : IAsyncDisposable
             throw new InvalidOperationException($"Session '{SessionId}' is already closed.");
         }
 
-        byte[] payload = Encoding.UTF8.GetBytes(message + "\n");
+        byte[] body = Encoding.UTF8.GetBytes(message);
+        if (body.Length == 0 || body.Length > _options.MaxMessageBytes)
+        {
+            throw new InvalidDataException($"Outgoing frame body length {body.Length} is outside 1..{_options.MaxMessageBytes}.");
+        }
+
+        byte[] frame = new byte[4 + body.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(frame.AsSpan(0, 4), (uint)body.Length);
+        body.CopyTo(frame.AsSpan(4));
+
         await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -180,7 +172,7 @@ public sealed class ClientSession : IAsyncDisposable
                 throw new InvalidOperationException($"Session '{SessionId}' is already closed.");
             }
 
-            await _networkStream.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+            await _networkStream.WriteAsync(frame, cancellationToken).ConfigureAwait(false);
             await _networkStream.FlushAsync(cancellationToken).ConfigureAwait(false);
             LastActivityAt = DateTimeOffset.UtcNow;
         }
@@ -264,7 +256,50 @@ public sealed class ClientSession : IAsyncDisposable
         return new ValueTask(CloseSessionAsync("Session disposed"));
     }
 
-    private async Task<int> ReadWithIdleTimeoutAsync(byte[] buffer, CancellationToken sessionToken)
+    private async Task<bool> ReadHeaderWithIdleTimeoutAsync(byte[] headerBuffer, CancellationToken sessionToken)
+    {
+        int totalRead = 0;
+        while (totalRead < 4)
+        {
+            int bytesRead = await ReadWithIdleTimeoutAsync(
+                headerBuffer.AsMemory(totalRead, 4 - totalRead),
+                sessionToken).ConfigureAwait(false);
+
+            if (bytesRead == 0)
+            {
+                if (totalRead == 0)
+                {
+                    return false;
+                }
+
+                throw new EndOfStreamException("Unexpected end of stream while reading 4-byte frame header.");
+            }
+
+            totalRead += bytesRead;
+        }
+
+        return true;
+    }
+
+    private async Task ReadExactWithIdleTimeoutAsync(byte[] buffer, int length, CancellationToken sessionToken)
+    {
+        int totalRead = 0;
+        while (totalRead < length)
+        {
+            int bytesRead = await ReadWithIdleTimeoutAsync(
+                buffer.AsMemory(totalRead, length - totalRead),
+                sessionToken).ConfigureAwait(false);
+
+            if (bytesRead == 0)
+            {
+                throw new EndOfStreamException("Unexpected end of stream while reading frame body.");
+            }
+
+            totalRead += bytesRead;
+        }
+    }
+
+    private async Task<int> ReadWithIdleTimeoutAsync(Memory<byte> buffer, CancellationToken sessionToken)
     {
         using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
         timeoutCts.CancelAfter(_options.SessionTimeout);
