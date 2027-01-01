@@ -1,6 +1,8 @@
 ﻿using CaroClient.Config;
 using CaroClient.Controllers;
 using CaroClient.Networking;
+using Shared.Protocol;
+using System.Text.Json;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -28,13 +30,28 @@ public class LobbyView : Form
     string playerName = "";
     int playerAvatar;
 
-    // Dữ liệu mẫu trong lúc chờ tích hợp với Server.
-    readonly string[] players = { "Minh", "Nhựt", "Nghiệp", "Thịnh", "Nam" };
+    // Lưu thông tin đối thủ nhận được từ Server.
+    record Opponent(string Id, string Name, string Status)
+    {
+        public int Icon => Id[0] % 6;
+    }
+
+    readonly List<Opponent> players = new();
     readonly int[] boardSizes = { 13, 15, 19, 22 };
-    int selectedPlayer;
     int boardSize = 15;
+    int page;
     bool readyOnly;
-    bool waiting;
+    string myId = "";
+    Opponent? selected;
+    bool inMatch;
+    string notice = "";
+    string listError = "";
+    string sentId = "";
+    string receivedId = "";
+    DateTimeOffset sentUntil, receivedUntil;
+    bool sending, responding, refreshing;
+    bool waiting => sending || sentId != "" || responding || inMatch;
+    readonly System.Windows.Forms.Timer refresh = new() { Interval = 2000 };
     readonly List<(Rectangle Area, Action Click)> lobbyButtons = new();
     LobbyController? lobby;
     InviteDialog? activeInvite;
@@ -59,7 +76,12 @@ public class LobbyView : Form
         SetupEntryView();
         AcceptButton = joinButton;
         joinButton.Click += async (_, _) => await SubmitNicknameAsync();
-        FormClosed += async (_, _) => await DisconnectServerAsync();
+        refresh.Tick += async (_, _) => await UpdateOnlineListAsync();
+        FormClosed += async (_, _) =>
+        {
+            refresh.Dispose();
+            await DisconnectServerAsync();
+        };
     }
 
     #endregion
@@ -308,6 +330,11 @@ public class LobbyView : Form
         network.SetUiContext();
         var session = new LobbyController(network);
         lobby = session;
+        session.LobbyMessageReceived += message =>
+        {
+            if (lobby == session && !IsDisposed && !Disposing)
+                HandleLobbyEvent(session, message);
+        };
 
         network.ConnectionLost += () =>
         {
@@ -327,8 +354,21 @@ public class LobbyView : Form
 
             if (connected)
             {
+                status.Text = "Đang vào sảnh…";
+                var reply = await session.JoinLobbyAsync(nickname);
+                if (lobby != session || IsDisposed) return;
+                if (reply.Type != "JOIN_LOBBY_RESPONSE")
+                {
+                    status.Text = ErrorText(reply);
+                    status.ForeColor = Color.Firebrick;
+                    return;
+                }
+
+                myId = ReadText(reply.Payload, "sessionId");
                 status.Text = "Tối đa 24 ký tự";
                 EnterLobby(nickname, avatar);
+                refresh.Start();
+                await UpdateOnlineListAsync();
             }
             else
             {
@@ -380,13 +420,14 @@ public class LobbyView : Form
     {
         playerName = name;
         playerAvatar = avatarId;
-        selectedPlayer = 0;
+        players.Clear();
+        selected = null;
+        page = 0;
         boardSize = 15;
-        readyOnly = false;
-        waiting = false;
+        readyOnly = inMatch = sending = responding = refreshing = false;
+        sentId = receivedId = notice = listError = "";
         inLobby = true;
-
-        Text = "Caro • Đã kết nối TCP • Sảnh thử (dữ liệu mẫu)";
+        Text = "Caro • Sảnh trực tuyến";
         AcceptButton = null;
         layout.Hide();
         Invalidate();
@@ -394,7 +435,9 @@ public class LobbyView : Form
 
     async void LeaveLobby()
     {
+        refresh.Stop();
         inLobby = false;
+        activeInvite?.Close();
         lobbyButtons.Clear();
         await DisconnectServerAsync();
         if (IsDisposed || Disposing) return;
@@ -412,15 +455,6 @@ public class LobbyView : Form
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-#if DEBUG
-        // Nhấn F2 để thử nhận lời mời của Thịnh.
-        if (inLobby && keyData == Keys.F2)
-        {
-            ShowInvite(3, 19);
-            return true;
-        }
-#endif
-
         if (inLobby && keyData == Keys.Escape)
         {
             LeaveLobby();
@@ -473,7 +507,84 @@ public class LobbyView : Form
 
     #region 06. Chọn đối thủ, cỡ bàn và xử lý lời mời
 
-    bool IsBusy(int id) => id == 1 || id == 4;
+    static string ReadText(JsonElement data, string key)
+    {
+        string? value = data.GetProperty(key).GetString();
+        if (string.IsNullOrWhiteSpace(value))
+            throw new InvalidDataException("Thiếu " + key);
+        return value;
+    }
+
+    static string ErrorText(MessageEnvelope reply)
+    {
+        if (reply.Type != "ERROR") return "Phản hồi không hợp lệ.";
+        return ReadText(reply.Payload, "code") switch
+        {
+            "NICKNAME_IN_USE" => "Biệt danh đã có người dùng.",
+            "INVALID_NICKNAME" => "Biệt danh không hợp lệ.",
+            "NICKNAME_TOO_LONG" => "Biệt danh tối đa 24 ký tự.",
+            "PLAYER_IN_MATCH" => "Người chơi đang trong trận.",
+            "DUPLICATE_INVITE" => "Lời mời trước vẫn còn hiệu lực.",
+            "INVITE_EXPIRED" => "Lời mời đã hết hạn.",
+            "INVITE_ALREADY_PROCESSED" => "Lời mời đã được xử lý.",
+            "TARGET_NOT_FOUND" => "Đối thủ đã rời sảnh.",
+            _ => "Lỗi " + ReadText(reply.Payload, "code")
+        };
+    }
+
+    async Task UpdateOnlineListAsync()
+    {
+        var session = lobby;
+        if (!inLobby || session == null || refreshing) return;
+        refreshing = true;
+        try
+        {
+            CheckExpiry();
+            var reply = await session.ListOnlineAsync();
+            if (lobby != session || IsDisposed) return;
+            if (reply.Type != "LIST_ONLINE_RESPONSE")
+            {
+                listError = ErrorText(reply);
+                return;
+            }
+
+            var next = new List<Opponent>();
+            foreach (var item in reply.Payload.GetProperty("players").EnumerateArray())
+            {
+                string id = ReadText(item, "sessionId");
+                if (id == myId)
+                {
+                    inMatch = ReadText(item, "status") == "InMatch";
+                    continue;
+                }
+                next.Add(new Opponent(id, ReadText(item, "nickname"), ReadText(item, "status")));
+            }
+
+            players.Clear();
+            players.AddRange(next);
+            listError = "";
+            // Giữ lựa chọn theo mã phiên dù thứ tự người chơi thay đổi.
+            if (!waiting)
+            {
+                selected = players.Find(p => p.Id == selected?.Id && p.Status == "Online");
+                selected ??= players.Find(p => p.Status == "Online");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (session == lobby) listError = "Chưa tải được danh sách. Đang thử lại…";
+            System.Diagnostics.Debug.WriteLine(ex.Message);
+        }
+        finally
+        {
+            if (session == lobby && !IsDisposed)
+            {
+                refreshing = false;
+                lobbyButtons.Clear();
+                Invalidate();
+            }
+        }
+    }
 
     void SelectBoardSize(int size)
     {
@@ -500,12 +611,116 @@ public class LobbyView : Form
         };
     }
 
-    void ShowInvite(int id, int size)
+        async void SendInvite()
     {
-        if (!inLobby || waiting || IsDisposed) return;
+        var session = lobby;
+        var target = selected;
+        if (session == null || target == null || waiting || listError != "") return;
+        sending = true;
+        notice = "Đang gửi lời mời…";
+        Invalidate();
+        try
+        {
+            var reply = await session.SendInviteAsync(target.Id, boardSize);
+            if (lobby != session || IsDisposed) return;
+            if (reply.Type != "SEND_INVITE_RESPONSE")
+            {
+                notice = ErrorText(reply);
+                return;
+            }
+            sentUntil = reply.Payload.GetProperty("expiresAt").GetDateTimeOffset();
+            sentId = ReadText(reply.Payload, "inviteId");
+            notice = "Đang chờ đối thủ phản hồi…";
+        }
+        catch (Exception ex)
+        {
+            if (lobby == session) notice = "Không xác nhận được lời mời.";
+            System.Diagnostics.Debug.WriteLine(ex.Message);
+        }
+        finally
+        {
+            if (lobby == session && !IsDisposed)
+            {
+                sending = false;
+                Invalidate();
+            }
+        }
+    }
 
+    void CheckExpiry()
+    {
+        if (sentId != "" && DateTimeOffset.UtcNow >= sentUntil)
+        {
+            sentId = "";
+            notice = "Lời mời đã hết hạn.";
+        }
+        if (receivedId != "" && DateTimeOffset.UtcNow >= receivedUntil)
+        {
+            receivedId = "";
+            notice = "Lời mời đã hết hạn.";
+            activeInvite?.Close();
+        }
+    }
+
+    // Phản hồi có RequestId đã được xử lý tại chỗ gọi await.
+    async void HandleLobbyEvent(LobbyController session, MessageEnvelope message)
+    {
+        if (!string.IsNullOrEmpty(message.RequestId)) return;
+        try
+        {
+            var data = message.Payload;
+            if (message.Type == "INVITE_RECEIVED")
+            {
+                string id = ReadText(data, "inviteId");
+                if (!inLobby || waiting || activeInvite != null)
+                {
+                    await session.RejectInviteAsync(id);
+                    return;
+                }
+                var sender = new Opponent(ReadText(data, "fromSessionId"),
+                    ReadText(data, "fromNickname"), "Online");
+                int size = data.GetProperty("boardSize").GetInt32();
+                receivedUntil = data.GetProperty("expiresAt").GetDateTimeOffset();
+                if (!boardSizes.Contains(size) || receivedUntil <= DateTimeOffset.UtcNow) return;
+                receivedId = id;
+                await RespondToInviteAsync(session, sender, id, size);
+            }
+            else if (message.Type == "INVITE_CANCELLED")
+            {
+                string id = ReadText(data, "inviteId");
+                if (id == receivedId)
+                {
+                    receivedId = "";
+                    activeInvite?.Close();
+                    notice = "Lời mời đã bị hủy.";
+                }
+                if (id == sentId)
+                {
+                    sentId = "";
+                    notice = "Lời mời đã bị hủy.";
+                }
+            }
+            else if (message.Type == "INVITE_ACCEPTED" || message.Type == "INVITE_REJECTED")
+            {
+                if (ReadText(data, "inviteId") != sentId) return;
+                sentId = "";
+                inMatch = message.Type == "INVITE_ACCEPTED";
+                notice = inMatch ? "Đối thủ đã đồng ý." : "Đối thủ đã từ chối.";
+                await UpdateOnlineListAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            if (lobby == session) notice = "Không xử lý được lời mời.";
+            System.Diagnostics.Debug.WriteLine(ex.Message);
+        }
+        if (lobby == session && !IsDisposed) Invalidate();
+    }
+
+    async Task RespondToInviteAsync(LobbyController session, Opponent sender, string id, int size)
+    {
         using var shade = CreateInviteShade();
-        using var dialog = new InviteDialog(players[id], id, size, Zoom, Avatar);
+        using var dialog = new InviteDialog(sender.Name, sender.Icon, size, Zoom, Avatar);
         shade.Show(this);
         activeInvite = dialog;
         DialogResult result;
@@ -516,23 +731,34 @@ public class LobbyView : Form
         finally
         {
             activeInvite = null;
+            shade.Hide();
         }
-        if (!inLobby || IsDisposed) return;
-        shade.Hide();
-        Activate();
 
-        if (result == DialogResult.Yes)
-            AcceptSampleInvite(id, size);
-    }
-
-    // Dữ liệu mẫu, chưa gửi phản hồi qua Server.
-    void AcceptSampleInvite(int id, int size)
-    {
-        selectedPlayer = id;
-        SelectBoardSize(size);
-        Invalidate();
-        MessageBox.Show(this, $"Bạn đã chấp nhận lời mời của {players[id]}. Bàn {size} × {size}.",
-            "Bản thử");
+        if (lobby != session || !inLobby || receivedId != id) return;
+        receivedId = "";
+        bool accept = result == DialogResult.Yes;
+        responding = true;
+        try
+        {
+            var reply = accept ? await session.AcceptInviteAsync(id)
+                               : await session.RejectInviteAsync(id);
+            if (lobby != session || IsDisposed) return;
+            if (reply.Type == "ACCEPT_INVITE_RESPONSE")
+            {
+                selected = sender;
+                boardSize = size;
+                inMatch = true;
+                notice = "Đã nhận lời mời.";
+            }
+            else if (reply.Type == "REJECT_INVITE_RESPONSE")
+                notice = "Đã từ chối lời mời.";
+            else
+                notice = ErrorText(reply);
+        }
+        finally
+        {
+            if (lobby == session) responding = false;
+        }
     }
 
     #endregion
@@ -713,8 +939,8 @@ public class LobbyView : Form
         Dot(g, 86, 47, 4, green);
         LabelAt(g, "Caro", 110, 39, 31, ink, true);
 
-        Dot(g, 796, 41, 5, "E2A348");
-        LabelAt(g, "Dữ liệu mẫu", 808, 40, 15, muted);
+        Dot(g, 796, 41, 5, "1DA373");
+        LabelAt(g, "Đã kết nối", 808, 40, 15, muted);
         Stroke(g, 911, 25, 911, 57, line);
         Avatar(g, playerAvatar, 956, 41, 22);
         DrawPlayerName(g, 986, 40, 110, ink);
@@ -741,31 +967,41 @@ public class LobbyView : Form
         Box(g, readyOnly ? 547 : 434, 233, readyOnly ? 118 : 109, 32, 10, white, line);
         LabelAt(g, "Tất cả", 488, 249, 15, readyOnly ? muted : green, true, true);
         LabelAt(g, "Sẵn sàng", 606, 249, 15, readyOnly ? green : muted, true, true);
-        AddLobbyButton(430, 229, 113, 40, () => readyOnly = false);
-        AddLobbyButton(545, 229, 124, 40, () => readyOnly = true);
+        AddLobbyButton(430, 229, 113, 40, () => { readyOnly = false; page = 0; });
+        AddLobbyButton(545, 229, 124, 40, () => { readyOnly = true; page = 0; });
         Stroke(g, 85, 290, 670, 290, line);
 
-        int count = 0;
-        for (int i = 0; i < players.Length; i++)
+        var visible = readyOnly ? players.FindAll(p => p.Status == "Online") : players;
+        LabelAt(g, visible.Count.ToString(), 243, 249, 16, green, true, true);
+        if (visible.Count == 0)
+            LabelAt(g, readyOnly ? "Chưa có ai sẵn sàng" : "Đang chờ người chơi khác…",
+                378, 475, 17, muted, false, true);
+
+        int lastPage = Math.Max(0, (visible.Count - 1) / 5);
+        page = Math.Min(page, lastPage);
+        if (lastPage > 0)
         {
-            if (readyOnly && IsBusy(i)) continue;
-            DrawPlayerRow(g, i, 343 + count * 78);
-            count++;
+            LabelAt(g, $"‹   {page + 1}/{lastPage + 1}   ›", 344, 249, 17, green, true, true);
+            if (page > 0) AddLobbyButton(280, 229, 45, 40, () => page--);
+            if (page < lastPage) AddLobbyButton(363, 229, 45, 40, () => page++);
         }
-        LabelAt(g, count.ToString(), 243, 249, 16, green, true, true);
+        for (int row = 0; row < 5 && page * 5 + row < visible.Count; row++)
+            DrawPlayerRow(g, visible[page * 5 + row], 343 + row * 78);
     }
 
-    void DrawPlayerRow(Graphics g, int id, int y)
+    void DrawPlayerRow(Graphics g, Opponent player, int y)
     {
-        bool busy = IsBusy(id);
-        bool chosen = selectedPlayer == id;
+        bool busy = player.Status != "Online";
+        bool chosen = selected?.Id == player.Id;
         if (chosen)
             Box(g, 78, y - 35, 600, 70, 15, "EBF8EF", "55A98C");
 
-        Avatar(g, id, 122, y, 24);
-        LabelAt(g, players[id], 160, y, 18, ink, true);
+        Avatar(g, player.Icon, 122, y, 24);
+        DrawPlayerName(g, 160, y, 285, ink, false, player.Name);
         Dot(g, 464, y, 4, busy ? "E2A348" : "1DA373");
-        LabelAt(g, busy ? "Đang chơi" : "Sẵn sàng", 475, y, 16, busy ? "93621C" : "177154");
+        string state = player.Status == "Spectating" ? "Đang xem" :
+            busy ? "Đang chơi" : "Sẵn sàng";
+        LabelAt(g, state, 475, y, 16, busy ? "93621C" : "177154");
 
         if (chosen)
         {
@@ -777,7 +1013,7 @@ public class LobbyView : Form
             DrawIcon(g, "\uE76C", 642, y, 15, muted);
 
         if (!busy && !waiting)
-            AddLobbyButton(78, y - 35, 600, 70, () => selectedPlayer = id);
+            AddLobbyButton(78, y - 35, 600, 70, () => { selected = player; notice = ""; });
     }
 
     void DrawChallenge(Graphics g)
@@ -797,10 +1033,11 @@ public class LobbyView : Form
         Dot(g, 830, 326, 45, "F8FAED");
         Avatar(g, playerAvatar, 830, 326, 41);
         Dot(g, 1034, 326, 45, "F8FAED");
-        Avatar(g, selectedPlayer, 1034, 326, 41);
+        if (selected != null) Avatar(g, selected.Icon, 1034, 326, 41);
+        else LabelAt(g, "?", 1034, 326, 28, green, true, true);
         LabelAt(g, "VS", 932, 325, 26, "FAD68C", true, true);
         DrawPlayerName(g, 739, 397, 182, white, true);
-        LabelAt(g, players[selectedPlayer], 1034, 397, 17, white, true, true);
+        DrawPlayerName(g, 943, 397, 182, white, true, selected?.Name ?? "Chờ đối thủ");
     }
 
     void DrawInviteControls(Graphics g)
@@ -818,21 +1055,18 @@ public class LobbyView : Form
                 AddLobbyButton(x, 498, 83, 46, () => SelectBoardSize(size));
         }
 
-        Box(g, 752, 572, 359, 57, 15, green);
-        if (!waiting)
-            DrawIcon(g, "\uE724", 863, 601, 20, white);
-        LabelAt(g, waiting ? "Hủy lời mời" : "Gửi lời mời",
-            waiting ? 932 : 949, 600, 19, white, true, true);
-
-        // Chỉ đổi trạng thái giao diện, chưa gửi bản tin qua mạng.
-        AddLobbyButton(752, 572, 359, 57, () => waiting = !waiting);
-        string hint = waiting
-            ? $"Đang chờ {players[selectedPlayer]} phản hồi…"
-            : "Đối thủ sẽ thấy cỡ bàn trong lời mời.";
+        bool canSend = selected != null && !waiting && listError == "";
+        Box(g, 752, 572, 359, 57, 15, canSend ? green : muted);
+        string caption = inMatch ? "Đã vào trận" : waiting ? "Đang chờ…" : "Gửi lời mời";
+        LabelAt(g, caption, 932, 600, 19, white, true, true);
+        if (canSend) AddLobbyButton(752, 572, 359, 57, SendInvite);
+        string hint = listError != "" ? listError : notice;
+        if (hint == "") hint = selected == null ? "Chưa có đối thủ sẵn sàng." :
+            "Đối thủ sẽ thấy cỡ bàn trong lời mời.";
         LabelAt(g, hint, 932, 663, 15, muted, false, true);
     }
 
-    void DrawPlayerName(Graphics g, int x, int y, int width, string color, bool center = false)
+    void DrawPlayerName(Graphics g, int x, int y, int width, string color, bool center = false, string? name = null)
     {
         using var font = new Font("Segoe UI", 17, FontStyle.Bold, GraphicsUnit.Pixel);
         using var brush = new SolidBrush(Hex(color));
@@ -842,7 +1076,7 @@ public class LobbyView : Form
             LineAlignment = StringAlignment.Center,
             Alignment = center ? StringAlignment.Center : StringAlignment.Near
         };
-        g.DrawString(playerName, font, brush, new RectangleF(x, y - 17, width, 34), format);
+        g.DrawString(name ?? playerName, font, brush, new RectangleF(x, y - 17, width, 34), format);
     }
 
     #endregion
