@@ -3,11 +3,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Caro.Client.Views;
+using Shared.Protocol;
 
-namespace Caro.Client.Controllers
+namespace CaroClient.Controllers
 {
     /// <summary>
     /// Lỗi khi tải danh sách trận. Message đã là câu thông báo hiển thị thẳng cho người dùng.
@@ -18,151 +20,144 @@ namespace Caro.Client.Controllers
         public MatchListLoadException(string message, Exception inner) : base(message, inner) { }
     }
 
-    /// <summary>
-    /// Nguồn dữ liệu danh sách trận đang diễn ra.
-    /// Hiện dùng SampleMatchListSource (dữ liệu mẫu). Khi NetworkClient (SendRequestAsync) và
-    /// LobbyMessages sẵn sàng, chỉ cần viết thêm một lớp gọi Server (ListActiveMatches) rồi truyền
-    /// vào WatchController; MatchListView không phải sửa.
-    /// </summary>
-    public interface IMatchListSource
-    {
-        Task<IReadOnlyList<WatchMatchInfo>> GetActiveMatchesAsync(CancellationToken cancellationToken);
-    }
-
-    /// <summary>TUẦN 2 - Điều phối việc tải danh sách trận cho MatchListView.</summary>
+    /// <summary>SCRUM-14 - Lấy danh sách trận đang diễn ra từ Server qua LobbyController (dùng chung kết nối TCP).</summary>
     public class WatchController
     {
-        /// <summary>Thời gian tối đa chờ Server trả danh sách trận.</summary>
-        public const int LoadTimeoutSeconds = 5;
+        private const string ListMatchesResponseType = "LIST_MATCHES_RESPONSE";
 
-        private readonly IMatchListSource _source;
+        private readonly LobbyController _lobby;
 
-        public WatchController(IMatchListSource source)
+        public WatchController(LobbyController lobby)
         {
-            if (source == null) throw new ArgumentNullException("source");
-            _source = source;
-        }
-
-        public IMatchListSource Source
-        {
-            get { return _source; }
+            if (lobby == null) throw new ArgumentNullException(nameof(lobby));
+            _lobby = lobby;
         }
 
         /// <summary>
-        /// Tải danh sách trận đang diễn ra. Luôn trả về danh sách (rỗng nếu chưa có trận).
-        /// Ném MatchListLoadException khi lỗi hoặc hết thời gian chờ;
+        /// Gọi LobbyController.ListMatchesAsync() và đọc payload.matches.
+        /// Luôn trả về danh sách (rỗng nếu chưa có trận). Ném MatchListLoadException khi lỗi;
         /// ném OperationCanceledException khi chính người dùng hủy (ví dụ đóng form).
         /// </summary>
         public async Task<IReadOnlyList<WatchMatchInfo>> LoadActiveMatchesAsync(
-            CancellationToken cancellationToken = default(CancellationToken))
+            CancellationToken cancellationToken = default)
         {
-            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            cancellationToken.ThrowIfCancellationRequested();   // đã hủy (ví dụ form đóng): không gửi yêu cầu nữa
+
+            MessageEnvelope response;
+            try
             {
-                timeout.CancelAfter(TimeSpan.FromSeconds(LoadTimeoutSeconds));
-                try
-                {
-                    var matches = await _source.GetActiveMatchesAsync(timeout.Token);
-                    return NormalizeMatches(matches);
-                }
-                catch (OperationCanceledException)
-                {
-                    if (cancellationToken.IsCancellationRequested) throw;   // người dùng hủy: để màn hình bỏ qua
-                    throw new MatchListLoadException("Hết thời gian chờ Server.");
-                }
-                catch (MatchListLoadException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    throw new MatchListLoadException("Không tải được danh sách trận: " + ex.Message, ex);
-                }
+                response = await _lobby.ListMatchesAsync().WaitAsync(cancellationToken);
             }
+            catch (OperationCanceledException)
+            {
+                if (cancellationToken.IsCancellationRequested) throw;   // người dùng hủy: để màn hình bỏ qua
+                throw new MatchListLoadException("Yêu cầu đã bị hủy do ngắt kết nối.");
+            }
+            catch (Exception ex) when (ex is TimeoutException || ex is InvalidOperationException || ex is IOException)
+            {
+                // NetworkClient đã có sẵn câu thông báo tiếng Việt cho các lỗi này.
+                throw new MatchListLoadException(ex.Message, ex);
+            }
+            catch (Exception ex)
+            {
+                throw new MatchListLoadException("Không tải được danh sách trận: " + ex.Message, ex);
+            }
+
+            return ParseMatches(response);
+        }
+
+        private static IReadOnlyList<WatchMatchInfo> ParseMatches(MessageEnvelope response)
+        {
+            if (response == null)
+                throw new MatchListLoadException("Server không trả về dữ liệu.");
+
+            if (string.Equals(response.Type, ProtocolMessageTypes.Error, StringComparison.OrdinalIgnoreCase))
+                throw new MatchListLoadException(ReadErrorMessage(response.Payload));
+
+            if (!string.Equals(response.Type, ListMatchesResponseType, StringComparison.OrdinalIgnoreCase))
+                throw new MatchListLoadException("Server trả về loại dữ liệu không đúng: " + response.Type);
+
+            JsonElement payload = response.Payload;
+            JsonElement matches;
+            if (payload.ValueKind != JsonValueKind.Object
+                || !payload.TryGetProperty("matches", out matches)
+                || matches.ValueKind != JsonValueKind.Array)
+            {
+                throw new MatchListLoadException("Dữ liệu danh sách trận từ Server không hợp lệ.");
+            }
+
+            var list = new List<WatchMatchInfo>();
+            foreach (JsonElement item in matches.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+
+                list.Add(new WatchMatchInfo
+                {
+                    MatchId = GetString(item, "matchId"),
+                    PlayerX = GetString(item, "playerXNickname"),
+                    PlayerO = GetString(item, "playerONickname"),
+                    BoardSize = GetInt(item, "boardSize"),
+                    SpectatorCount = GetInt(item, "spectatorCount"),
+                    Status = ToDisplayStatus(GetString(item, "status")),
+                    StartedAt = GetTime(item, "startedAt")
+                });
+            }
+
+            return NormalizeMatches(list);
         }
 
         /// <summary>
-        /// Làm sạch dữ liệu nhận được: bỏ phần tử rỗng, mã trận trống, cỡ bàn không hợp lệ (ngoài 13/15/19/22)
-        /// và mã trận bị trùng; sắp xếp theo mã trận để danh sách ổn định giữa các lần làm mới.
+        /// Làm sạch dữ liệu nhận được: bỏ mã trận trống, cỡ bàn ngoài 13/15/19/22 và mã trận bị trùng.
+        /// Giữ nguyên thứ tự Server trả về (trận mới nhất trước).
         /// </summary>
         private static IReadOnlyList<WatchMatchInfo> NormalizeMatches(IEnumerable<WatchMatchInfo> matches)
         {
-            if (matches == null) return new List<WatchMatchInfo>();
-
             return matches
                 .Where(m => m != null
                             && !string.IsNullOrWhiteSpace(m.MatchId)
                             && SampleWatchData.IsValidBoardSize(m.BoardSize))
                 .GroupBy(m => m.MatchId)
                 .Select(g => g.First())
-                .OrderBy(m => m.MatchId, StringComparer.Ordinal)
                 .ToList();
         }
-    }
 
-    
-
-    /// <summary>Kịch bản giả lập để thử đủ các trạng thái của danh sách trận.</summary>
-    public enum SampleScenario
-    {
-        Normal,               // có 3 trận
-        Empty,                // chưa có trận nào
-        Error,                // lỗi kết nối
-        Timeout,              // Server không phản hồi
-        NewRoomEachRefresh    // mỗi lần làm mới xuất hiện thêm một trận mới
-    }
-
-    public class SampleMatchListSource : IMatchListSource
-    {
-        private SampleScenario _scenario = SampleScenario.Normal;
-        private int _refreshCount;
-
-        /// <summary>Độ trễ giả lập để nhìn thấy trạng thái "Đang tải".</summary>
-        public int DelayMilliseconds = 700;
-
-        public SampleScenario Scenario
+        private static string ToDisplayStatus(string status)
         {
-            get { return _scenario; }
-            set { _scenario = value; _refreshCount = 0; }
+            if (string.IsNullOrWhiteSpace(status) || string.Equals(status, "Playing", StringComparison.OrdinalIgnoreCase))
+                return "Đang diễn ra";
+            return status;
         }
 
-        public async Task<IReadOnlyList<WatchMatchInfo>> GetActiveMatchesAsync(CancellationToken cancellationToken)
+        private static string ReadErrorMessage(JsonElement payload)
         {
-            await Task.Delay(DelayMilliseconds, cancellationToken);
-
-            switch (_scenario)
-            {
-                case SampleScenario.Error:
-                    throw new IOException("Không kết nối được tới Server (dữ liệu mẫu).");
-
-                case SampleScenario.Timeout:
-                    await Task.Delay(Timeout.Infinite, cancellationToken);   // chờ mãi đến khi bị hủy do hết giờ
-                    return null;
-
-                case SampleScenario.Empty:
-                    return new List<WatchMatchInfo>();
-
-                case SampleScenario.NewRoomEachRefresh:
-                    {
-                        var all = BuildSampleMatches();
-                        int count = Math.Min(all.Count, 1 + _refreshCount);
-                        _refreshCount++;
-                        return all.Take(count).ToList();
-                    }
-
-                default:
-                    return BuildSampleMatches();
-            }
+            string message = payload.ValueKind == JsonValueKind.Object ? GetString(payload, "message") : null;
+            return string.IsNullOrWhiteSpace(message) ? "Server báo lỗi khi lấy danh sách trận." : "Server báo lỗi: " + message;
         }
 
-
-        private static List<WatchMatchInfo> BuildSampleMatches()
+        private static string GetString(JsonElement item, string name)
         {
-            return new List<WatchMatchInfo>
-            {
-                new WatchMatchInfo { MatchId = "M001", PlayerX = "ngoc",   PlayerO = "nam",   BoardSize = 15, MoveCount = 12, SpectatorCount = 2, Status = "Đang diễn ra" },
-                new WatchMatchInfo { MatchId = "M002", PlayerX = "minh",   PlayerO = "nhut",  BoardSize = 19, MoveCount = 12, SpectatorCount = 0, Status = "Đang diễn ra" },
-                new WatchMatchInfo { MatchId = "M003", PlayerX = "nghiep", PlayerO = "thinh", BoardSize = 13, MoveCount = 12, SpectatorCount = 5, Status = "Đang diễn ra" }
-            };
+            JsonElement value;
+            return item.TryGetProperty(name, out value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : null;
+        }
+
+        private static int GetInt(JsonElement item, string name)
+        {
+            JsonElement value;
+            int number;
+            return item.TryGetProperty(name, out value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out number)
+                ? number
+                : 0;
+        }
+
+        private static DateTimeOffset? GetTime(JsonElement item, string name)
+        {
+            JsonElement value;
+            DateTimeOffset time;
+            return item.TryGetProperty(name, out value) && value.ValueKind == JsonValueKind.String && value.TryGetDateTimeOffset(out time)
+                ? time
+                : (DateTimeOffset?)null;
         }
     }
 }
