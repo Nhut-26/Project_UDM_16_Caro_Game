@@ -1,22 +1,24 @@
 ﻿#nullable disable
+using Caro.Client.Controllers;
+using Caro.Client.Views;
+using CaroClient.Controllers;
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Drawing;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using Caro.Client.Controllers;
 using Timer = System.Windows.Forms.Timer;
 
-namespace Caro.Client.Views
+namespace caro.client
 {
     /// <summary>Trạng thái hiển thị của danh sách trận.</summary>
     public enum MatchListState { Loading, Loaded, Empty, Error }
 
     /// <summary>
-    /// Danh sách trận đang diễn ra: tải từ WatchController, hiển thị trạng thái
-    /// đang tải / có trận / trống / lỗi, tự làm mới để thấy phòng mới. Chọn một trận để vào xem (SpectatorView).
+    /// SCRUM-14 - Danh sách trận đang diễn ra lấy từ Server qua WatchController:
+    /// hiển thị trạng thái đang tải / có trận / trống / lỗi, tự làm mới để thấy phòng mới.
+    /// Cách mở: new MatchListView(new WatchController(lobbyController)).ShowDialog(this).
     /// </summary>
     public class MatchListView : Form
     {
@@ -26,15 +28,12 @@ namespace Caro.Client.Views
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
 
         private ListView _list;
-        private Label _lblOverlay, _lblState, _lblScenario;
+        private Label _lblOverlay, _lblState;
         private Button _btnWatch, _btnRefresh;
         private CheckBox _chkAuto;
-        private ComboBox _cmbScenario;
         private Timer _timer;
         private bool _isLoading;
         private bool _reloadRequested;
-
-        public MatchListView() : this(new WatchController(new SampleMatchListSource())) { }
 
         public MatchListView(WatchController controller)
         {
@@ -47,7 +46,7 @@ namespace Caro.Client.Views
             FormClosing += delegate
             {
                 _timer.Stop();
-                _cts.Cancel();     // hủy lần tải đang chờ để không cập nhật vào form đã đóng
+                _cts.Cancel();     // hủy lần chờ đang dở để không cập nhật vào form đã đóng
             };
         }
 
@@ -56,7 +55,7 @@ namespace Caro.Client.Views
         {
             Text = "Danh sách trận đang diễn ra";
             ClientSize = new Size(760, 420);
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.CenterParent;
 
             _list = new ListView
             {
@@ -68,14 +67,14 @@ namespace Caro.Client.Views
                 Location = new Point(10, 10),
                 Size = new Size(740, 300)
             };
-            _list.Columns.Add("Mã trận", 80);
+            _list.Columns.Add("Mã trận", 100);
             _list.Columns.Add("Người chơi X", 120);
             _list.Columns.Add("Người chơi O", 120);
             _list.Columns.Add("Bàn cờ", 80);
-            _list.Columns.Add("Số nước", 80);
             _list.Columns.Add("Khán giả", 80);
-            _list.Columns.Add("Trạng thái", 140);
-            _list.DoubleClick += async delegate { await WatchSelectedAsync(); };
+            _list.Columns.Add("Bắt đầu", 100);
+            _list.Columns.Add("Trạng thái", 120);
+            _list.DoubleClick += delegate { ShowWatchNotice(); };
 
             // Nhãn phủ lên danh sách khi đang tải, trống hoặc lỗi.
             _lblOverlay = new Label
@@ -89,7 +88,7 @@ namespace Caro.Client.Views
             };
 
             _btnWatch = new Button { Text = "Xem trận", Location = new Point(10, 322), Size = new Size(110, 34), Enabled = false };
-            _btnWatch.Click += async delegate { await WatchSelectedAsync(); };
+            _btnWatch.Click += delegate { ShowWatchNotice(); };
 
             _btnRefresh = new Button { Text = "Làm mới", Location = new Point(130, 322), Size = new Size(110, 34) };
             _btnRefresh.Click += async delegate { await RefreshAsync(true); };
@@ -115,31 +114,6 @@ namespace Caro.Client.Views
             _timer.Enabled = true;
 
             Controls.AddRange(new Control[] { _list, _lblOverlay, _btnWatch, _btnRefresh, _chkAuto, _lblState });
-
-            // Chỉ khi dùng dữ liệu mẫu mới hiện ô chọn kịch bản để thử các trạng thái.
-            var sample = _controller.Source as SampleMatchListSource;
-            if (sample != null)
-            {
-                _lblScenario = new Label { Text = "Dữ liệu mẫu:", Location = new Point(455, 332), Size = new Size(85, 24) };
-                _cmbScenario = new ComboBox
-                {
-                    DropDownStyle = ComboBoxStyle.DropDownList,
-                    Location = new Point(545, 328),
-                    Size = new Size(205, 28)
-                };
-                _cmbScenario.Items.AddRange(new object[]
-                {
-                    "Bình thường (3 trận)", "Chưa có trận", "Lỗi kết nối", "Server không phản hồi", "Có trận mới mỗi lần"
-                });
-                _cmbScenario.SelectedIndex = 0;
-                _cmbScenario.SelectedIndexChanged += async delegate
-                {
-                    sample.Scenario = (SampleScenario)_cmbScenario.SelectedIndex;
-                    await RefreshAsync(true);
-                };
-                Controls.Add(_lblScenario);
-                Controls.Add(_cmbScenario);
-            }
         }
 
         /// <summary>Hiển thị danh sách trận; danh sách rỗng thì hiển thị trạng thái "chưa có trận".</summary>
@@ -169,8 +143,8 @@ namespace Caro.Client.Views
                     item.SubItems.Add(m.PlayerX);
                     item.SubItems.Add(m.PlayerO);
                     item.SubItems.Add(m.BoardSize + "x" + m.BoardSize);
-                    item.SubItems.Add(m.MoveCount.ToString());
                     item.SubItems.Add(m.SpectatorCount.ToString());
+                    item.SubItems.Add(m.StartedAt.HasValue ? m.StartedAt.Value.ToLocalTime().ToString("HH:mm:ss") : "");
                     item.SubItems.Add(m.Status);
                     item.Tag = m;
                     _list.Items.Add(item);
@@ -277,7 +251,8 @@ namespace Caro.Client.Views
             }
         }
 
-        private async Task WatchSelectedAsync()
+        // Vào xem trận trực tiếp chưa làm ở bước này; hiện chỉ hoàn thiện danh sách trận.
+        private void ShowWatchNotice()
         {
             if (_list.SelectedItems.Count == 0)
             {
@@ -286,29 +261,8 @@ namespace Caro.Client.Views
                 return;
             }
 
-            var match = (WatchMatchInfo)_list.SelectedItems[0].Tag;
-
-            
-            WatchSnapshot snapshot;
-            try
-            {
-                snapshot = SampleWatchData.GetSnapshot(match.MatchId, match.BoardSize);
-            }
-            catch (ArgumentException)
-            {
-                _lblState.ForeColor = Color.Firebrick;
-                _lblState.Text = "Không mở được trận " + match.MatchId + ": trận không tồn tại.";
-                return;
-            }
-
-            bool wasAuto = _timer.Enabled;
-            _timer.Stop();                       // tạm dừng tự làm mới khi đang xem
-            using (var view = new SpectatorView(snapshot))
-                view.ShowDialog(this);
-            if (IsDisposed) return;
-            _timer.Enabled = wasAuto && _chkAuto.Checked;
-
-            await RefreshAsync(false);           // cập nhật lại danh sách sau khi rời phòng
+            _lblState.ForeColor = Color.DimGray;
+            _lblState.Text = "Chức năng vào xem trận trực tiếp sẽ được bổ sung ở bước sau.";
         }
     }
 }
