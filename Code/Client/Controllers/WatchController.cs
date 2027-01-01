@@ -154,7 +154,7 @@ namespace Caro.Client.Controllers
             }
         }
 
-        // Mã trận M001-M003 trùng với SampleWatchData (Tuần 1) để mở được SpectatorView; mỗi trận một cỡ bàn.
+
         private static List<WatchMatchInfo> BuildSampleMatches()
         {
             return new List<WatchMatchInfo>
