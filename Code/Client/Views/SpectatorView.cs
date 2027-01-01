@@ -10,10 +10,7 @@ using Timer = System.Windows.Forms.Timer;
 
 namespace Caro.Client.Views
 {
-    /// <summary>
-    /// TUẦN 1 - Màn hình khán giả: xem trận ở chế độ CHỈ ĐỌC (bàn 13/15/19/22), dùng dữ liệu mẫu.
-    /// Chưa kết nối Server; phần đồng bộ thật làm ở các tuần sau.
-    /// </summary>
+
     public class SpectatorView : Form
     {
         private readonly WatchSnapshot _snapshot;
@@ -31,11 +28,10 @@ namespace Caro.Client.Views
 
             _snapshot = snapshot;
             InitializeSpectatorView();
-            SetReadOnlyBoard(true);          // khán giả luôn chỉ xem
+            SetReadOnlyBoard(true);          
             LoadSnapshot();
         }
 
-        /// <summary>Dựng giao diện màn hình xem (bố cục tạm, bên thiết kế có thể chỉnh lại).</summary>
         public void InitializeSpectatorView()
         {
             Text = "Xem trận " + _snapshot.Info.MatchId + " - bàn " + _snapshot.BoardSize + "x" + _snapshot.BoardSize;
@@ -43,7 +39,6 @@ namespace Caro.Client.Views
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
 
-            // Cỡ ô tự co theo cỡ bàn để bàn lớn vẫn vừa màn hình (13, 15 -> 32px; 19 -> 28px; 22 -> 24px).
             int cell = Math.Min(32, 540 / _snapshot.BoardSize);
             _board = new SpectatorBoardPanel(_snapshot.BoardSize, cell) { Location = new Point(10, 10) };
             _board.BlockedClick += delegate
@@ -82,14 +77,14 @@ namespace Caro.Client.Views
             FormClosing += delegate { _clock.Stop(); };
         }
 
-        /// <summary>Bật/tắt chế độ chỉ đọc cho bàn cờ. Khán giả luôn gọi với true.</summary>
+        
         public void SetReadOnlyBoard(bool readOnly)
         {
             _board.ReadOnlyMode = readOnly;
             _board.Cursor = readOnly ? Cursors.Default : Cursors.Hand;
         }
 
-        /// <summary>Hiển thị trạng thái xem (màu theo trạng thái).</summary>
+      
         public void ShowWatchStatus(string message, WatchState state)
         {
             switch (state)
@@ -102,7 +97,7 @@ namespace Caro.Client.Views
             _lblStatus.Text = message;
         }
 
-        // ---------- Nội bộ ----------
+    
 
         private void LoadSnapshot()
         {
@@ -113,7 +108,7 @@ namespace Caro.Client.Views
             _lblTurn.Text = "Lượt hiện tại: " + _snapshot.CurrentTurn;
             _lblSpectators.Text = "Khán giả: " + (_snapshot.Info.SpectatorCount + 1);
 
-            _secondsLeft = _snapshot.SecondsLeft;   // đồng bộ đồng hồ khi vào giữa ván
+            _secondsLeft = _snapshot.SecondsLeft;  
             UpdateTimerLabel();
             _clock.Start();
 
@@ -126,7 +121,6 @@ namespace Caro.Client.Views
             UpdateTimerLabel();
             if (_secondsLeft == 0)
             {
-                // Dừng đồng hồ khi hết thời gian
                 _clock.Stop();
 
                 ShowWatchStatus(
@@ -144,7 +138,6 @@ namespace Caro.Client.Views
         {
             _clock.Stop();
             ShowWatchStatus("Đã rời phòng. Trận vẫn tiếp tục.", WatchState.Left);
-            // Các tuần sau: báo Server khán giả rời phòng (WatchController/WatchService).
             DialogResult = DialogResult.OK;
             Close();
         }
@@ -161,10 +154,7 @@ namespace Caro.Client.Views
         }
     }
 
-    /// <summary>
-    /// Bàn cờ TẠM để màn hình xem chạy được ở tuần 1. Khi người phụ trách Client WinForms
-    /// có BoardControl.cs thì thay lớp này bằng BoardControl của họ.
-    /// </summary>
+   
     public class SpectatorBoardPanel : Panel
     {
         private readonly int _size, _cell;
@@ -200,7 +190,7 @@ namespace Caro.Client.Views
                 var handler = BlockedClick;
                 if (handler != null) handler(this, EventArgs.Empty);
             }
-            // Không có nhánh ghi: khán giả không gửi nước đi nào.
+ 
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -234,13 +224,9 @@ namespace Caro.Client.Views
         }
     }
 
-    // ======================= DỮ LIỆU MẪU (TUẦN 1) =======================
-    // Xóa phần này khi có WatchService lấy dữ liệu thật từ Server.
-
-    /// <summary>Trạng thái của phiên xem trận (dùng cho ShowWatchStatus).</summary>
+    
     public enum WatchState { Connecting, Watching, Ended, Left, Warning }
 
-    /// <summary>Thông tin tóm tắt một trận để hiện trong danh sách.</summary>
     public class WatchMatchInfo
     {
         public string MatchId { get; set; }
@@ -250,14 +236,14 @@ namespace Caro.Client.Views
         public int MoveCount { get; set; }
         public int SpectatorCount { get; set; }
         public string Status { get; set; }
+        public DateTimeOffset? StartedAt { get; set; }
     }
 
-    /// <summary>Trạng thái trận lúc khán giả vào (bàn cờ + lượt + đồng hồ).</summary>
     public class WatchSnapshot
     {
         public WatchMatchInfo Info { get; set; }
         public int BoardSize { get; set; }
-        public char[,] Cells { get; set; }      // '\0' trống, 'X', 'O'
+        public char[,] Cells { get; set; }      
         public char CurrentTurn { get; set; }
         public int SecondsLeft { get; set; }
     }
@@ -287,7 +273,6 @@ namespace Caro.Client.Views
         {
             CheckSize(boardSize);
 
-            // Nước đi mẫu quanh ô giữa bàn 15x15 là (7,7); dời về giữa bàn của cỡ đang chọn.
             int offset = boardSize / 2 - 7;
             int[][] moves =
             {
@@ -302,7 +287,6 @@ namespace Caro.Client.Views
             var list = GetMatches(boardSize);
             WatchMatchInfo info = list.Find(m => m.MatchId == matchId);
 
-            // Kiểm tra mã trận có tồn tại không (KHÔNG tự trả về trận đầu tiên)
             if (info == null)
             {
                 throw new ArgumentException("Trận đấu không tồn tại.");
