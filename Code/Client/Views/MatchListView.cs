@@ -1,5 +1,4 @@
 ﻿#nullable disable
-using Caro.Client.Controllers;
 using Caro.Client.Views;
 using CaroClient.Controllers;
 using System;
@@ -12,14 +11,10 @@ using Timer = System.Windows.Forms.Timer;
 
 namespace caro.client
 {
-    /// <summary>Trạng thái hiển thị của danh sách trận.</summary>
+    
     public enum MatchListState { Loading, Loaded, Empty, Error }
 
-    /// <summary>
-    /// SCRUM-14 - Danh sách trận đang diễn ra lấy từ Server qua WatchController:
-    /// hiển thị trạng thái đang tải / có trận / trống / lỗi, tự làm mới để thấy phòng mới.
-    /// Cách mở: new MatchListView(new WatchController(lobbyController)).ShowDialog(this).
-    /// </summary>
+    
     public class MatchListView : Form
     {
         private const int AutoRefreshSeconds = 5;
@@ -46,11 +41,11 @@ namespace caro.client
             FormClosing += delegate
             {
                 _timer.Stop();
-                _cts.Cancel();     // hủy lần chờ đang dở để không cập nhật vào form đã đóng
+                _cts.Cancel();     
             };
         }
 
-        /// <summary>Dựng giao diện danh sách trận.</summary>
+      
         public void InitializeMatchListView()
         {
             Text = "Danh sách trận đang diễn ra";
@@ -76,7 +71,7 @@ namespace caro.client
             _list.Columns.Add("Trạng thái", 120);
             _list.DoubleClick += delegate { ShowWatchNotice(); };
 
-            // Nhãn phủ lên danh sách khi đang tải, trống hoặc lỗi.
+           
             _lblOverlay = new Label
             {
                 Location = _list.Location,
@@ -116,7 +111,7 @@ namespace caro.client
             Controls.AddRange(new Control[] { _list, _lblOverlay, _btnWatch, _btnRefresh, _chkAuto, _lblState });
         }
 
-        /// <summary>Hiển thị danh sách trận; danh sách rỗng thì hiển thị trạng thái "chưa có trận".</summary>
+       
         public void RenderMatchList(IReadOnlyList<WatchMatchInfo> matches)
         {
             if (matches == null || matches.Count == 0)
@@ -128,7 +123,7 @@ namespace caro.client
                 return;
             }
 
-            // Giữ lại dòng đang chọn sau khi làm mới.
+         
             string selectedId = null;
             if (_list.SelectedItems.Count > 0)
                 selectedId = ((WatchMatchInfo)_list.SelectedItems[0].Tag).MatchId;
@@ -160,7 +155,7 @@ namespace caro.client
                 "Có " + matches.Count + " trận đang diễn ra. Cập nhật lúc " + DateTime.Now.ToString("HH:mm:ss") + ".");
         }
 
-        /// <summary>Hiển thị lỗi tải danh sách trận (xóa danh sách cũ để không hiện dữ liệu có thể đã lỗi thời).</summary>
+   
         public void ShowMatchListError(string message)
         {
             _list.Items.Clear();
@@ -169,7 +164,7 @@ namespace caro.client
                 message);
         }
 
-        /// <summary>Hiển thị trạng thái đang tải.</summary>
+  
         public void ShowMatchListLoading()
         {
             _list.Items.Clear();
@@ -178,7 +173,7 @@ namespace caro.client
                 "Đang tải danh sách trận...");
         }
 
-        // ---------- Nội bộ ----------
+
 
         private void SetState(MatchListState state, string overlayText, string statusText)
         {
@@ -206,15 +201,12 @@ namespace caro.client
             _btnWatch.Enabled = state == MatchListState.Loaded;
         }
 
-        /// <summary>
-        /// Tải lại danh sách. showLoading = true: hiện trạng thái "Đang tải" (lần đầu, bấm Làm mới);
-        /// false: làm mới ngầm khi tự làm mới để danh sách không bị nhấp nháy.
-        /// </summary>
+        
         private async Task RefreshAsync(bool showLoading)
         {
             if (_isLoading)
             {
-                if (showLoading) _reloadRequested = true;   // yêu cầu thủ công khi đang tải: tải lại ngay sau đó
+                if (showLoading) _reloadRequested = true;   
                 return;
             }
 
@@ -228,7 +220,7 @@ namespace caro.client
             }
             catch (OperationCanceledException)
             {
-                // Form đã đóng: bỏ qua.
+              
             }
             catch (MatchListLoadException ex)
             {
@@ -251,7 +243,6 @@ namespace caro.client
             }
         }
 
-        // Vào xem trận trực tiếp chưa làm ở bước này; hiện chỉ hoàn thiện danh sách trận.
         private void ShowWatchNotice()
         {
             if (_list.SelectedItems.Count == 0)
