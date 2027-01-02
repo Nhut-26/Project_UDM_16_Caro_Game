@@ -76,7 +76,7 @@ Trong trường hợp thông tin không hợp lệ hoặc kết nối thất b�
 người chơi có thể thực hiện lại thao tác.
 
 <p align="center">
-  <img src="SCRUM-2/LuongNguoiDung.svg"
+  <img src="../Extra/SCRUM-02/LuongNguoiDung.svg"
        alt="Sơ đồ luồng người dùng"
        width="650">
 </p>
@@ -170,46 +170,46 @@ return
 
 **Hình 1. Sảnh ban đầu**
 
-![Sảnh ban đầu](SCRUM-2/01-Sanh.png)
+![Sảnh ban đầu](../Extra/SCRUM-02/01-Sanh.png)
 
 **Hình 2. Cảnh báo tên trống**
 
-![Cảnh báo tên trống](SCRUM-2/02-Trong.png)
+![Cảnh báo tên trống](../Extra/SCRUM-02/02-Trong.png)
 
 **Hình 3. Kết nối thất bại**
 
-![Kết nối thất bại](SCRUM-2/03-Loi.png)
+![Kết nối thất bại](../Extra/SCRUM-02/03-Loi.png)
 
 **Hình 4. Đang kết nối**
 
-![Đang kết nối](SCRUM-2/04-Cho.png)
+![Đang kết nối](../Extra/SCRUM-02/04-Cho.png)
 
 **Hình 5. Đã kết nối**
 
-![Đã kết nối](SCRUM-2/05-ThanhCong.png)
+![Đã kết nối](../Extra/SCRUM-02/05-ThanhCong.png)
 
 **Hình 6. Bàn 13 × 13**
 
-![Bàn 13 × 13](SCRUM-2/06-Ban-13.png)
+![Bàn 13 × 13](../Extra/SCRUM-02/06-Ban-13.png)
 
 **Hình 7. Bàn 15 × 15**
 
-![Bàn 15 × 15](SCRUM-2/06-Ban-15.png)
+![Bàn 15 × 15](../Extra/SCRUM-02/06-Ban-15.png)
 
 **Hình 8. Bàn 19 × 19**
 
-![Bàn 19 × 19](SCRUM-2/06-Ban-19.png)
+![Bàn 19 × 19](../Extra/SCRUM-02/06-Ban-19.png)
 
 **Hình 9. Bàn 22 × 22**
 
-![Bàn 22 × 22](SCRUM-2/06-Ban-22.png)
+![Bàn 22 × 22](../Extra/SCRUM-02/06-Ban-22.png)
 
 **Hình 10. Hết giờ**
 
-![Hết giờ](SCRUM-2/07-HetGio.png)
+![Hết giờ](../Extra/SCRUM-02/07-HetGio.png)
 
 **Hình 11. Quay về sảnh**
 
-![Quay về sảnh](SCRUM-2/08-VeSanh.png)
+![Quay về sảnh](../Extra/SCRUM-02/08-VeSanh.png)
 
 ---

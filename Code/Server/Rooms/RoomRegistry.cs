@@ -19,6 +19,7 @@ namespace Server.Rooms
         // Tạo phòng mới khi lời mời được chấp nhận.
         public GameRoom CreateRoom(
             string invitationId,
+            string matchId,
             string playerXSessionId,
             string playerOSessionId,
             int boardSize)
@@ -28,6 +29,13 @@ namespace Server.Rooms
                 throw new ArgumentException(
                     "Mã lời mời không được để trống.",
                     nameof(invitationId));
+            }
+
+            if (string.IsNullOrWhiteSpace(matchId))
+            {
+                throw new ArgumentException(
+                    "MatchId không được để trống.",
+                    nameof(matchId));
             }
 
             if (string.IsNullOrWhiteSpace(playerXSessionId) ||
@@ -45,13 +53,14 @@ namespace Server.Rooms
 
             lock (lockObject)
             {
-                // Nếu lời mời đã được xử lý, trả về phòng đã tạo.
+                // Nếu lời mời đã được xử lý, trả về phòng cũ.
                 if (invitationRooms.TryGetValue(
                     invitationId, out string? existingRoomId))
                 {
                     GameRoom existingRoom = rooms[existingRoomId];
 
-                    if (existingRoom.PlayerXSessionId != playerXSessionId ||
+                    if (existingRoom.RoomId != matchId ||
+                        existingRoom.PlayerXSessionId != playerXSessionId ||
                         existingRoom.PlayerOSessionId != playerOSessionId ||
                         existingRoom.BoardSize != boardSize)
                     {
@@ -62,16 +71,22 @@ namespace Server.Rooms
                     return existingRoom;
                 }
 
-                // Khởi tạo phòng và gán vai trò cho hai người chơi.
-                string roomId = Guid.NewGuid().ToString("N");
+                // Không cho phép hai lời mời tạo trùng mã trận đấu.
+                if (rooms.ContainsKey(matchId))
+                {
+                    throw new InvalidOperationException(
+                        "MatchId đã được sử dụng.");
+                }
 
-                GameRoom room = new GameRoom(roomId, boardSize);
+                // Sử dụng matchId có sẵn làm RoomId.
+                GameRoom room = new GameRoom(matchId, boardSize);
 
+                // Gán vai trò X và O cho hai người chơi.
                 room.AssignPlayerRoles(playerXSessionId);
                 room.AssignPlayerRoles(playerOSessionId);
 
-                rooms.Add(roomId, room);
-                invitationRooms.Add(invitationId, roomId);
+                rooms.Add(matchId, room);
+                invitationRooms.Add(invitationId, matchId);
 
                 return room;
             }
@@ -106,7 +121,7 @@ namespace Server.Rooms
             }
         }
 
-        // Lấy trạng thái bàn cờ của phòng.
+        // Lấy bản sao trạng thái bàn cờ của phòng.
         public GameState GetInitialSnapshot(string roomId)
         {
             lock (lockObject)
@@ -131,7 +146,7 @@ namespace Server.Rooms
 
             lock (lockObject)
             {
-                if (!rooms.Remove(roomId, out GameRoom? room))
+                if (!rooms.Remove(roomId))
                 {
                     return false;
                 }
@@ -157,3 +172,4 @@ namespace Server.Rooms
         }
     }
 }
+

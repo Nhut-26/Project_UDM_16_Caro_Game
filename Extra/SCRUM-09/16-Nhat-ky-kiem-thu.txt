@@ -1,0 +1,26 @@
+SCRUM-09 | 1874d35 | TCP 127.0.0.1:49383 | 01/01/2027
+Trích các dòng Server và công cụ kiểm thử. A = Ngọc, B = Minh.
+Các dòng timeout và lost ghi nhận trạng thái ở Client.
+
+1. Server trước khi ngắt
+[2027-01-01T18:01:44.164+07:00] [INFO] [SERVER] Configuration loaded: bind=127.0.0.1:49383 timeout=120s inviteTimeout=5s maxBytes=8192
+[2027-01-01T18:01:44.180+07:00] [INFO] [SERVER] Listening on 127.0.0.1:49383 (timeout=120s, maxBytes=8192)
+[2027-01-01T18:01:45.229+07:00] [INFO] [CONNECT] session=20cc81e68570 endpoint=127.0.0.1:50242 active=1
+[2027-01-01T18:01:45.538+07:00] [INFO] [CONNECT] session=89a32db23644 endpoint=127.0.0.1:50243 active=2
+[2027-01-01T18:01:46.093+07:00] [INFO] [CONNECT] session=6b3e20dbe185 endpoint=127.0.0.1:50244 active=2
+[2027-01-01T18:01:49.051+07:00] [INFO] [SERVER] Invite rejected: id=a579e721d1ff by=Minh(6b3e20dbe185)
+Ngoc PID 27332 Minh PID 27184
+A reject Opponent { Id = 6b3e20dbe185, Name = Minh, Status = Online, Icon = 0 } Tối đa 24 ký tự Đối thủ đã từ chối.
+A timeout Opponent { Id = 6b3e20dbe185, Name = Minh, Status = Online, Icon = 0 } Tối đa 24 ký tự Lời mời đã hết hạn.
+B timeout Opponent { Id = 20cc81e68570, Name = Ngọc, Status = Online, Icon = 2 } Tối đa 24 ký tự Lời mời đã hết hạn.
+B lost Opponent { Id = 20cc81e68570, Name = Ngọc, Status = Online, Icon = 2 } Mất kết nối. Bấm Vào sảnh để thử lại. Lời mời đã hết hạn.
+A lost Opponent { Id = 6b3e20dbe185, Name = Minh, Status = Online, Icon = 0 } Mất kết nối. Bấm Vào sảnh để thử lại. Đang chờ đối thủ phản hồi…
+
+2. Server sau khi khởi động lại
+[2027-01-01T18:01:57.668+07:00] [INFO] [SERVER] Configuration loaded: bind=127.0.0.1:49383 timeout=120s inviteTimeout=5s maxBytes=8192
+[2027-01-01T18:01:57.683+07:00] [INFO] [SERVER] Listening on 127.0.0.1:49383 (timeout=120s, maxBytes=8192)
+[2027-01-01T18:01:58.796+07:00] [INFO] [CONNECT] session=dd035c89e933 endpoint=127.0.0.1:50245 active=1
+[2027-01-01T18:01:59.010+07:00] [INFO] [CONNECT] session=c6871733e273 endpoint=127.0.0.1:50246 active=2
+[2027-01-01T18:02:01.878+07:00] [INFO] [SERVER] Invite accepted: id=0f72988ac21a match=366c313585c3 board=15x15
+A accept Opponent { Id = c6871733e273, Name = Minh, Status = Online, Icon = 3 } Tối đa 24 ký tự Đối thủ đã đồng ý.
+B accept Opponent { Id = dd035c89e933, Name = Ngọc, Status = Online, Icon = 4 } Tối đa 24 ký tự Đã nhận lời mời.

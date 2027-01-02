@@ -1,11 +1,10 @@
-﻿using CaroClient.Config;
+﻿
+using CaroClient.Config;
+using Shared.Protocol;
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Linq;
+using System.IO;
 using System.Net.Sockets;
-using System.Text;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -15,10 +14,7 @@ namespace CaroClient.Networking
     {
         // Quản lý kết nối TCP
         private TcpClient? client;
-
-        // Luồng đọc và ghi dữ liệu
-        private StreamReader? reader;
-        private StreamWriter? writer;
+        private NetworkStream? stream;
 
         // Quản lý vòng lặp nhận dữ liệu
         private CancellationTokenSource? receiveCts;
@@ -29,7 +25,7 @@ namespace CaroClient.Networking
 
         // Lưu các yêu cầu đang chờ phản hồi
         private readonly ConcurrentDictionary<
-            string, TaskCompletionSource<string>> pendingRequests = new();
+            string, TaskCompletionSource<MessageEnvelope>> pendingRequests = new();
 
         // Context của giao diện
         private SynchronizationContext? uiContext;
@@ -37,8 +33,8 @@ namespace CaroClient.Networking
         // Thời gian chờ phản hồi
         private int requestTimeout = 5000;
 
-        // Sự kiện khi nhận được dữ liệu từ Server
-        public event Action<string>? MessageReceived;
+        // Sự kiện khi nhận được thông điệp từ Server
+        public event Action<MessageEnvelope>? MessageReceived;
 
         // Sự kiện khi kết nối bị mất
         public event Action? ConnectionLost;
@@ -101,25 +97,13 @@ namespace CaroClient.Networking
                     linkedCts.Token);
 
                 client = newClient;
-
-                NetworkStream stream = newClient.GetStream();
-
-                reader = new StreamReader(
-                    stream,
-                    Encoding.UTF8);
-
-                writer = new StreamWriter(
-                    stream,
-                    new UTF8Encoding(false))
-                {
-                    AutoFlush = true
-                };
+                stream = newClient.GetStream();
 
                 requestTimeout = config.Timeout;
 
                 receiveCts = new CancellationTokenSource();
 
-                // Bắt đầu nhận dữ liệu liên tục
+                // Bắt đầu nhận frame liên tục
                 receiveTask = ReceiveLoopAsync(receiveCts.Token);
 
                 return true;
@@ -136,33 +120,39 @@ namespace CaroClient.Networking
             catch (Exception)
             {
                 newClient.Close();
+
                 client = null;
-                reader = null;
-                writer = null;
+                stream = null;
 
                 return false;
             }
         }
 
-        // Gửi yêu cầu và chờ phản hồi tương ứng
-        public async Task<string> SendRequestAsync(
-            string requestId,
-            string json,
+        // Gửi MessageEnvelope và chờ phản hồi tương ứng
+        public async Task<MessageEnvelope> SendRequestAsync(
+            MessageEnvelope request,
             CancellationToken cancellationToken)
         {
-            if (!IsConnected || writer == null)
+            if (request == null)
+                throw new ArgumentNullException(nameof(request));
+
+            if (!IsConnected || stream == null)
                 throw new InvalidOperationException(
                     "Client chưa kết nối đến Server!");
 
-            if (string.IsNullOrWhiteSpace(requestId))
+            // Kiểm tra cấu trúc thông điệp theo SCRUM-4
+            MessageFramer.ValidateEnvelope(request);
+
+            if (string.IsNullOrWhiteSpace(request.RequestId))
                 throw new ArgumentException(
                     "Request ID không hợp lệ!",
-                    nameof(requestId));
+                    nameof(request));
 
-            var completion = new TaskCompletionSource<string>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
+            var completion =
+                new TaskCompletionSource<MessageEnvelope>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
 
-            if (!pendingRequests.TryAdd(requestId, completion))
+            if (!pendingRequests.TryAdd(request.RequestId, completion))
                 throw new InvalidOperationException(
                     "Request ID đang được sử dụng!");
 
@@ -176,16 +166,18 @@ namespace CaroClient.Networking
                         cancellationToken,
                         timeoutCts.Token);
 
+                // Đóng gói MessageEnvelope thành frame
                 await sendLock.WaitAsync(linkedCts.Token);
 
                 try
                 {
-                    if (writer == null || !IsConnected)
-                        throw new IOException("Kết nối Server đã bị mất!");
+                    if (stream == null || !IsConnected)
+                        throw new IOException(
+                            "Kết nối Server đã bị mất!");
 
-                    // Gửi một dòng JSON đến Server
-                    await writer.WriteLineAsync(
-                        json.AsMemory(),
+                    await MessageFramer.WriteFrameAsync(
+                        stream,
+                        request,
                         linkedCts.Token);
                 }
                 finally
@@ -193,7 +185,7 @@ namespace CaroClient.Networking
                     sendLock.Release();
                 }
 
-                // Chờ phản hồi có cùng requestId
+                // Chờ phản hồi có cùng RequestId
                 return await completion.Task.WaitAsync(
                     linkedCts.Token);
             }
@@ -207,11 +199,12 @@ namespace CaroClient.Networking
             }
             finally
             {
-                pendingRequests.TryRemove(requestId, out _);
+                pendingRequests.TryRemove(request.RequestId, out _);
             }
         }
 
-        // Liên tục nhận dữ liệu từ Server
+
+        // Liên tục nhận frame từ Server
         private async Task ReceiveLoopAsync(
             CancellationToken cancellationToken)
         {
@@ -219,41 +212,29 @@ namespace CaroClient.Networking
             {
                 while (!cancellationToken.IsCancellationRequested)
                 {
-                    if (reader == null)
+                    if (stream == null)
                         break;
 
-                    // Mỗi thông điệp là một dòng JSON
-                    string? message =
-                        await reader.ReadLineAsync(cancellationToken);
+                    // Đọc hoàn chỉnh một frame từ Server.
+                    MessageEnvelope? message =
+                        await MessageFramer.ReadFrameAsync(
+                            stream,
+                            cancellationToken);
 
+                    // Server đã đóng kết nối.
                     if (message == null)
                         break;
 
-                    // Tìm requestId trong phản hồi
-                    try
+                    // Ghép phản hồi với request đang chờ.
+                    if (!string.IsNullOrWhiteSpace(message.RequestId) &&
+                        pendingRequests.TryGetValue(
+                            message.RequestId,
+                            out var completion))
                     {
-                        using JsonDocument document =
-                            JsonDocument.Parse(message);
-
-                        if (document.RootElement.TryGetProperty(
-                            "requestId", out JsonElement idElement))
-                        {
-                            string? requestId = idElement.GetString();
-
-                            if (requestId != null &&
-                                pendingRequests.TryGetValue(
-                                    requestId, out var completion))
-                            {
-                                completion.TrySetResult(message);
-                            }
-                        }
-                    }
-                    catch (JsonException)
-                    {
-                        // Dữ liệu không phải JSON hợp lệ
+                        completion.TrySetResult(message);
                     }
 
-                    // Thông báo dữ liệu mới cho giao diện
+                    // Thông báo thông điệp cho giao diện.
                     DispatchToUi(() =>
                     {
                         MessageReceived?.Invoke(message);
@@ -264,13 +245,9 @@ namespace CaroClient.Networking
             {
                 // Vòng lặp đã được yêu cầu dừng
             }
-            catch (IOException)
+            catch (Exception)
             {
-                // Kết nối TCP bị gián đoạn
-            }
-            catch (ObjectDisposedException)
-            {
-                // Luồng đã được đóng
+                // Lỗi đọc frame, JSON hoặc kết nối TCP
             }
             finally
             {
@@ -280,7 +257,8 @@ namespace CaroClient.Networking
                     foreach (var item in pendingRequests)
                     {
                         item.Value.TrySetException(
-                            new IOException("Kết nối Server đã bị mất!"));
+                            new IOException(
+                                "Kết nối Server đã bị mất!"));
                     }
 
                     DispatchToUi(() =>
@@ -296,6 +274,7 @@ namespace CaroClient.Networking
         {
             receiveCts?.Cancel();
 
+            // Đóng TCP để giải phóng thao tác đọc đang chờ
             client?.Close();
 
             if (receiveTask != null)
@@ -310,16 +289,12 @@ namespace CaroClient.Networking
                 }
             }
 
-            reader?.Dispose();
-            writer?.Dispose();
-
+            stream?.Dispose();
             client?.Dispose();
-
             receiveCts?.Dispose();
 
             client = null;
-            reader = null;
-            writer = null;
+            stream = null;
             receiveCts = null;
             receiveTask = null;
 

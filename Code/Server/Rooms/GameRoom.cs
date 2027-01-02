@@ -1,4 +1,6 @@
-﻿using Server.Game;
+﻿
+using System;
+using Server.Game;
 
 namespace Server.Rooms
 {
@@ -18,6 +20,13 @@ namespace Server.Rooms
 
         public GameRoom(string roomId, int boardSize)
         {
+            if (string.IsNullOrWhiteSpace(roomId))
+            {
+                throw new ArgumentException(
+                    "RoomId không được để trống.",
+                    nameof(roomId));
+            }
+
             RoomId = roomId;
             BoardSize = boardSize;
 
@@ -26,6 +35,8 @@ namespace Server.Rooms
 
             GameState = GameState.CreateInitialState(boardSize);
         }
+
+        // Gán vai trò X hoặc O cho người chơi.
         public Player AssignPlayerRoles(string sessionId)
         {
             if (string.IsNullOrWhiteSpace(sessionId))
@@ -57,9 +68,23 @@ namespace Server.Rooms
             throw new InvalidOperationException(
                 "Phòng đã đủ hai người chơi.");
         }
+
+        // Trả về bản sao độc lập của trạng thái bàn cờ.
         public GameState GetInitialSnapshot()
         {
-            return GameState;
+            GameState snapshot = new GameState(GameState.BoardSize);
+
+            Array.Copy(
+                GameState.Board,
+                snapshot.Board,
+                GameState.Board.Length);
+
+            snapshot.CurrentPlayer = GameState.CurrentPlayer;
+            snapshot.Winner = GameState.Winner;
+            snapshot.IsDraw = GameState.IsDraw;
+            snapshot.IsGameOver = GameState.IsGameOver;
+
+            return snapshot;
         }
     }
 }
