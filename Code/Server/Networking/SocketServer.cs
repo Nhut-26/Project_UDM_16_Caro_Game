@@ -11,6 +11,7 @@ public sealed class SocketServer : IAsyncDisposable
     private readonly ServerOptions _options;
     private readonly ServerLogger _logger;
     private readonly Func<ClientSession, string, CancellationToken, Task>? _messageHandler;
+    private readonly Func<ClientSession, string, Task>? _onSessionClosed;
     private readonly ConcurrentDictionary<string, ClientSession> _activeSessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Task> _sessionTasks = new(StringComparer.Ordinal);
     private TcpListener? _listener;
@@ -21,7 +22,8 @@ public sealed class SocketServer : IAsyncDisposable
     public SocketServer(
         ServerOptions options,
         ServerLogger logger,
-        Func<ClientSession, string, CancellationToken, Task>? messageHandler = null)
+        Func<ClientSession, string, CancellationToken, Task>? messageHandler = null,
+        Func<ClientSession, string, Task>? onSessionClosed = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
@@ -29,6 +31,7 @@ public sealed class SocketServer : IAsyncDisposable
         _options = options;
         _logger = logger;
         _messageHandler = messageHandler;
+        _onSessionClosed = onSessionClosed;
     }
 
     public bool IsRunning => Volatile.Read(ref _state) == 1;
@@ -233,10 +236,21 @@ public sealed class SocketServer : IAsyncDisposable
         }
     }
 
-    private Task HandleSessionClosedAsync(ClientSession session, string reason)
+    private async Task HandleSessionClosedAsync(ClientSession session, string reason)
     {
         _activeSessions.TryRemove(session.SessionId, out _);
         _logger.LogDisconnected(session.SessionId, session.RemoteEndPoint, reason, _activeSessions.Count);
-        return Task.CompletedTask;
+
+        if (_onSessionClosed is not null)
+        {
+            try
+            {
+                await _onSessionClosed(session, reason).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError("SERVER_DISCONNECT_CALLBACK", exception, session.SessionId);
+            }
+        }
     }
 }

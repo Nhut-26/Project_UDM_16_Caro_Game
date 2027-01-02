@@ -12,10 +12,15 @@ public sealed class ServerOptions
 
     public int SessionTimeoutSeconds { get; set; } = 120;
 
+    public int InviteTimeoutSeconds { get; set; } = 30;
+
     public int MaxMessageBytes { get; set; } = 8192;
 
     [JsonIgnore]
     public TimeSpan SessionTimeout => TimeSpan.FromSeconds(SessionTimeoutSeconds);
+
+    [JsonIgnore]
+    public TimeSpan InviteTimeout => TimeSpan.FromSeconds(InviteTimeoutSeconds);
 
     public IPAddress ResolveBindAddress()
     {
@@ -39,6 +44,11 @@ public sealed class ServerOptions
         if (SessionTimeoutSeconds <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(SessionTimeoutSeconds), SessionTimeoutSeconds, "SessionTimeoutSeconds must be greater than 0.");
+        }
+
+        if (InviteTimeoutSeconds <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(InviteTimeoutSeconds), InviteTimeoutSeconds, "InviteTimeoutSeconds must be greater than 0.");
         }
 
         if (MaxMessageBytes is < 64 or > 1048576)
@@ -176,6 +186,17 @@ public sealed class ServerOptions
             }
 
             options.SessionTimeoutSeconds = parsedTimeout;
+        }
+
+        string? cliInviteTimeout = ReadCliOption(args, "--invite-timeout");
+        if (!string.IsNullOrWhiteSpace(cliInviteTimeout))
+        {
+            if (!int.TryParse(cliInviteTimeout, out int parsedInviteTimeout))
+            {
+                throw new ArgumentException("CLI option --invite-timeout must be a valid integer.");
+            }
+
+            options.InviteTimeoutSeconds = parsedInviteTimeout;
         }
     }
 
