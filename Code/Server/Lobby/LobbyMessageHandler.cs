@@ -1,6 +1,8 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Server.Logging;
 using Server.Networking;
+using Shared.Messages;
+using Shared.Protocol;
 
 namespace Server.Lobby;
 
@@ -70,6 +72,45 @@ public sealed class LobbyMessageHandler
             {
                 await SendErrorAsync(session, requestId, "INVALID_ENVELOPE", "Message 'payload' object is required.", cancellationToken).ConfigureAwait(false);
                 return;
+            }
+
+            // Chỉ validate những Lobby Request đã được hỗ trợ.
+            if (normalizedType is
+                LobbyMessages.JoinLobbyRequest or
+                LobbyMessages.ListOnlineRequest or
+                LobbyMessages.ListMatchesRequest or
+                LobbyMessages.SendInviteRequest or
+                LobbyMessages.AcceptInviteRequest or
+                LobbyMessages.RejectInviteRequest)
+            {
+                var envelope = new MessageEnvelope
+                {
+                    Version = version,
+                    Type = normalizedType,
+                    RequestId = requestId,
+                    Payload = payload
+                };
+
+                try
+                {
+                    LobbyMessages.ValidateLobbyMessage(envelope);
+                }
+                catch (InvalidDataException ex)
+                {
+                    _logger.LogError(
+                        "PROTOCOL",
+                        $"Invalid lobby message: {ex.Message}",
+                        session.SessionId);
+
+                    await SendErrorAsync(
+                        session,
+                        requestId,
+                        "INVALID_LOBBY_MESSAGE",
+                        ex.Message,
+                        cancellationToken).ConfigureAwait(false);
+
+                    return;
+                }
             }
 
             switch (normalizedType)
