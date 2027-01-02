@@ -55,6 +55,8 @@ public class LobbyView : Form
     readonly List<(Rectangle Area, Action Click)> lobbyButtons = new();
     LobbyController? lobby;
     InviteDialog? activeInvite;
+    // Cửa sổ danh sách trận đang mở
+    MatchListView? activeMatchList;
     float Zoom => Math.Min(ClientSize.Width / 1200f, ClientSize.Height / 768f);
     float LeftEdge => (ClientSize.Width - 1200 * Zoom) / 2;
     float TopEdge => (ClientSize.Height - 768 * Zoom) / 2;
@@ -437,7 +439,11 @@ public class LobbyView : Form
     {
         refresh.Stop();
         inLobby = false;
+
+        // Đóng các cửa sổ đang mở khi rời sảnh
         activeInvite?.Close();
+        activeMatchList?.Close();
+
         lobbyButtons.Clear();
         await DisconnectServerAsync();
         if (IsDisposed || Disposing) return;
@@ -591,10 +597,36 @@ public class LobbyView : Form
         if (!waiting) boardSize = size;
     }
 
+    // Mở danh sách các trận đấu đang diễn ra
     void ShowMatchList()
     {
-        MessageBox.Show(this, "Danh sách trận sẽ được kết nối ở bước tích hợp SCRUM-14.",
-            "Xem trận đấu");
+        // Kiểm tra người chơi đã vào sảnh chưa
+        if (lobby == null || !inLobby)
+        {
+            MessageBox.Show(this, "Bạn chưa kết nối với Server.",
+                "Thông báo");
+            return;
+        }
+
+        // Không mở nhiều cửa sổ danh sách trận
+        if (activeMatchList != null)
+            return;
+
+        // Sử dụng lại kết nối hiện tại của người chơi
+        var controller = new WatchController(lobby);
+
+        // Tạo cửa sổ danh sách trận
+        using var matchList = new MatchListView(controller);
+        activeMatchList = matchList;
+
+        try
+        {
+            matchList.ShowDialog(this);
+        }
+        finally
+        {
+            activeMatchList = null;
+        }
     }
 
     // Làm tối sảnh trong lúc người chơi xem lời mời.
@@ -683,6 +715,11 @@ public class LobbyView : Form
                 receivedUntil = data.GetProperty("expiresAt").GetDateTimeOffset();
                 if (!boardSizes.Contains(size) || receivedUntil <= DateTimeOffset.UtcNow) return;
                 receivedId = id;
+
+                // Đóng danh sách trận để hiển thị lời mời
+                activeMatchList?.Close();
+                activeMatchList?.Hide();
+
                 await RespondToInviteAsync(session, sender, id, size);
             }
             else if (message.Type == "INVITE_CANCELLED")
